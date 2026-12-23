@@ -22,6 +22,12 @@ export function createCommandPaletteController(rootEl, { state, actions, sidepee
     });
     items.push({
       group: 'Hızlı Eylemler',
+      title: 'Fikir Panosu (Sticky Notes)',
+      sub: 'Hızlı yapışkan not ekle',
+      run: () => actions.navigate('notes'),
+    });
+    items.push({
+      group: 'Hızlı Eylemler',
       title: 'Görev & Ajanda Görünümüne Git',
       sub: 'Gezinme',
       run: () => actions.navigate('agenda'),

@@ -11,6 +11,7 @@ import { renderAgendaView } from './views/agendaView.js';
 import { renderAuthView } from './views/authView.js';
 import { renderProjectDetailView } from './views/projectDetailView.js';
 import { renderProjectsView } from './views/projectsView.js';
+import { renderStickyNotesView } from './views/stickyNotesView.js';
 
 const appRoot = document.getElementById('app');
 const toastRoot = document.getElementById('toast-container');
@@ -158,6 +159,12 @@ function pageHeaderMeta() {
       subtitle: 'Tüm projelerdeki teslim tarihleri ve ekip sorumlulukları.',
     };
   }
+  if (state.route === 'notes') {
+    return {
+      title: 'Fikir Panosu',
+      subtitle: 'Aklınıza gelen fikirleri renkli yapışkan notlarla anında ekleyin, sabitleyin ve paylaşın.',
+    };
+  }
   return {
     title: 'Aktivite Kayıtları & Drive Kota',
     subtitle: 'activity_logs denetim günlüğü ve backend Drive servis telemetrisi.',
@@ -206,6 +213,10 @@ function renderShell() {
             'calendar',
             16
           )}<span>Görev / Ajanda</span></button>
+          <button type="button" class="nav-item ${state.route === 'notes' ? 'active' : ''}" data-nav="notes">${icon(
+            'lightbulb',
+            16
+          )}<span>Fikir Panosu</span></button>
           <button type="button" class="nav-item ${state.route === 'activity' ? 'active' : ''}" data-nav="activity">${icon(
             'activity',
             16
@@ -309,9 +320,9 @@ function renderShell() {
           ${icon('calendar', 18)}
           <span>Ajanda</span>
         </button>
-        <button type="button" class="mobile-nav-btn ${state.route === 'activity' ? 'active' : ''}" data-nav="activity">
-          ${icon('activity', 18)}
-          <span>Aktivite</span>
+        <button type="button" class="mobile-nav-btn ${state.route === 'notes' ? 'active' : ''}" data-nav="notes">
+          ${icon('lightbulb', 18)}
+          <span>Fikirler</span>
         </button>
         <button type="button" class="mobile-nav-btn" id="btn-mobile-cmdk">
           ${icon('search', 18)}
@@ -368,6 +379,7 @@ function renderShell() {
   if (state.route === 'projects') renderProjectsView(content, viewCtx);
   else if (state.route === 'project-detail') renderProjectDetailView(content, viewCtx);
   else if (state.route === 'agenda') renderAgendaView(content, viewCtx);
+  else if (state.route === 'notes') renderStickyNotesView(content, viewCtx);
   else renderActivityView(content, viewCtx);
 }
 
@@ -386,6 +398,8 @@ const realtime = createRealtimeClient({
       actions.loadProjects({ silent: true });
     } else if (state.route === 'agenda') {
       actions.loadAgenda({ silent: true });
+    } else if (state.route === 'notes') {
+      actions.loadStickyNotes({ silent: true });
     } else if (state.route === 'activity') {
       actions.loadWorkspaceLogs({ silent: true });
     }
@@ -429,6 +443,16 @@ const realtime = createRealtimeClient({
         actions.loadAgenda({ silent: true });
       }
       actions.loadProjects({ silent: true });
+      return;
+    }
+
+    if (eventName.startsWith('note:')) {
+      if (state.route === 'notes') {
+        actions.loadStickyNotes({ silent: true });
+      }
+      if (eventName === 'note:created') {
+        toast('Fikir panosuna yeni yapışkan not eklendi.', 'info');
+      }
       return;
     }
 
@@ -614,6 +638,25 @@ const actions = {
     }
   },
 
+  async loadStickyNotes({ silent = false } = {}) {
+    if (!silent) {
+      state.stickyNotesLoading = true;
+      safeRenderShell({ force: true });
+    }
+    try {
+      const { notes } = await api.listStickyNotes({
+        color: state.stickyFilterColor,
+        q: state.stickyFilterQuery,
+      });
+      state.stickyNotes = notes;
+    } catch (err) {
+      if (!silent) toast(err.message, 'error');
+    } finally {
+      state.stickyNotesLoading = false;
+      if (state.route === 'notes') safeRenderShell({ force: !silent });
+    }
+  },
+
   async loadWorkspaceLogs({ silent = false } = {}) {
     try {
       const { logs } = await api.listActivityLogs({
@@ -636,6 +679,9 @@ const actions = {
     } else if (route === 'agenda') {
       await actions.loadProjects({ silent: true });
       await actions.loadAgenda();
+    } else if (route === 'notes') {
+      await actions.loadProjects({ silent: true });
+      await actions.loadStickyNotes();
     } else if (route === 'activity') {
       await actions.refreshDriveStatus();
       await actions.loadProjects({ silent: true });

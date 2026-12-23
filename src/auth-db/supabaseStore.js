@@ -1003,6 +1003,123 @@ export function createSupabaseAuthDb(config, clientOverride = null) {
     },
   };
 
+  const STICKY_COLORS = ['amber', 'rose', 'sky', 'emerald', 'violet', 'orange'];
+  const normStickyColor = (c) => {
+    const v = String(c || 'amber').trim().toLowerCase();
+    return STICKY_COLORS.includes(v) ? v : 'amber';
+  };
+
+  async function mapStickyRows(rows) {
+    if (!rows || rows.length === 0) return [];
+    const [projectsRes, usersRes] = await Promise.all([
+      supabase.from('projects').select('id, name'),
+      supabase.from('users').select('id, name, avatar_color'),
+    ]);
+    const projMap = new Map((projectsRes.data || []).map((p) => [p.id, p.name]));
+    const userMap = new Map((usersRes.data || []).map((u) => [u.id, u]));
+    return rows.map((row) => {
+      const u = userMap.get(row.author_id);
+      const authorName = row.author_name || u?.name || 'Bilinmeyen';
+      return {
+        id: row.id,
+        project_id: row.project_id || null,
+        projectId: row.project_id || null,
+        project_name: projMap.get(row.project_id) || null,
+        projectName: projMap.get(row.project_id) || null,
+        author_id: row.author_id || null,
+        authorId: row.author_id || null,
+        author_name: authorName,
+        authorName,
+        authorColor: u?.avatar_color || '#64748b',
+        title: row.title || '',
+        content: row.content || '',
+        color: normStickyColor(row.color),
+        pinned: Boolean(row.pinned),
+        created_at: row.created_at,
+        createdAt: row.created_at,
+        updated_at: row.updated_at,
+        updatedAt: row.updated_at,
+      };
+    });
+  }
+
+  const stickyNotes = {
+    async list({ color = null, projectId = null, q = null } = {}) {
+      let query = supabase
+        .from('sticky_notes')
+        .select('*')
+        .order('pinned', { ascending: false })
+        .order('updated_at', { ascending: false });
+      if (color && STICKY_COLORS.includes(String(color).toLowerCase())) {
+        query = query.eq('color', String(color).toLowerCase());
+      }
+      if (projectId) query = query.eq('project_id', projectId);
+      if (q && String(q).trim()) {
+        const term = String(q).trim().replace(/[,%()]/g, '');
+        if (term) query = query.or(`title.ilike.%${term}%,content.ilike.%${term}%,author_name.ilike.%${term}%`);
+      }
+      const rows = assertOk(await query, 'sticky_notes.list');
+      return mapStickyRows(rows || []);
+    },
+    async getById(id) {
+      if (!id) return null;
+      const row = assertOk(
+        await supabase.from('sticky_notes').select('*').eq('id', id).maybeSingle(),
+        'sticky_notes.getById'
+      );
+      if (!row) return null;
+      const [mapped] = await mapStickyRows([row]);
+      return mapped;
+    },
+    async create({ id = null, projectId = null, authorId = null, authorName = '', title = '', content, color = 'amber', pinned = false, createdAt = null }) {
+      const cleanTitle = String(title ?? '').trim();
+      const cleanContent = String(content ?? '').trim();
+      if (!cleanContent && !cleanTitle) throw new Error('Not içeriği veya başlık zorunludur.');
+      const timestamp = createdAt || nowIso();
+      const row = assertOk(
+        await supabase
+          .from('sticky_notes')
+          .insert({
+            id: id || `stk_${crypto.randomUUID().slice(0, 12)}`,
+            project_id: projectId || null,
+            author_id: authorId || null,
+            author_name: String(authorName || '').trim(),
+            title: cleanTitle,
+            content: cleanContent || cleanTitle,
+            color: normStickyColor(color),
+            pinned: Boolean(pinned),
+            created_at: timestamp,
+            updated_at: timestamp,
+          })
+          .select('*')
+          .single(),
+        'sticky_notes.create'
+      );
+      const [mapped] = await mapStickyRows([row]);
+      return mapped;
+    },
+    async update(id, patch = {}) {
+      const existing = await stickyNotes.getById(id);
+      if (!existing) return null;
+      const updatePayload = { updated_at: nowIso() };
+      if (patch.projectId !== undefined) updatePayload.project_id = patch.projectId || null;
+      if (patch.title !== undefined) updatePayload.title = String(patch.title).trim();
+      if (patch.content !== undefined) updatePayload.content = String(patch.content).trim();
+      if (patch.color !== undefined) updatePayload.color = normStickyColor(patch.color);
+      if (patch.pinned !== undefined) updatePayload.pinned = Boolean(patch.pinned);
+      const row = assertOk(
+        await supabase.from('sticky_notes').update(updatePayload).eq('id', id).select('*').single(),
+        'sticky_notes.update'
+      );
+      const [mapped] = await mapStickyRows([row]);
+      return mapped;
+    },
+    async delete(id) {
+      const res = await supabase.from('sticky_notes').delete().eq('id', id).select('id');
+      return !res.error && (res.data?.length || 0) > 0;
+    },
+  };
+
   return {
     db: null,
     provider: 'supabase',
@@ -1012,6 +1129,7 @@ export function createSupabaseAuthDb(config, clientOverride = null) {
     projects,
     ideas,
     tasks,
+    stickyNotes,
     oauthTokens,
     init,
     close() {},

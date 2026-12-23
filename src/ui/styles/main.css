@@ -2604,3 +2604,245 @@ code {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ==========================================================================
+   Sticky Notes / Quick Ideas Board
+   ========================================================================== */
+
+.sticky-composer {
+  border-top: 4px solid #f59e0b;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.sticky-composer-amber { border-top-color: #f59e0b; }
+.sticky-composer-rose { border-top-color: #f43f5e; }
+.sticky-composer-sky { border-top-color: #0ea5e9; }
+.sticky-composer-emerald { border-top-color: #10b981; }
+.sticky-composer-violet { border-top-color: #8b5cf6; }
+.sticky-composer-orange { border-top-color: #f97316; }
+
+.sticky-composer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.sticky-title-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sticky-body-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: vertical;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+  margin-bottom: 10px;
+}
+
+.sticky-composer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.sticky-color-picker,
+.sticky-filter-dots,
+.sticky-mini-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.color-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.color-dot:hover {
+  transform: scale(1.15);
+}
+
+.color-dot.active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--surface);
+  transform: scale(1.12);
+}
+
+.color-dot-xs {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+  padding: 0;
+  opacity: 0.7;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.color-dot-xs:hover,
+.color-dot-xs.active {
+  opacity: 1;
+  transform: scale(1.22);
+}
+
+.color-dot-amber { background: #fbbf24; }
+.color-dot-rose { background: #fb7185; }
+.color-dot-sky { background: #38bdf8; }
+.color-dot-emerald { background: #34d399; }
+.color-dot-violet { background: #a78bfa; }
+.color-dot-orange { background: #fb923c; }
+
+.sticky-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.sticky-note {
+  border-radius: 14px;
+  padding: 15px 16px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-top: 4px solid #f59e0b;
+  box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 175px;
+  animation: fadeSlideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease;
+}
+
+.sticky-note:hover {
+  transform: translateY(-4px) rotate(-0.35deg);
+  box-shadow: 0 14px 28px -12px rgba(15, 23, 42, 0.24);
+}
+
+.sticky-note.is-pinned {
+  box-shadow: 0 10px 24px -10px rgba(99, 102, 241, 0.28);
+}
+
+/* Light Mode Pastel Tints */
+.sticky-note-amber { background: #fef9c3; border-top-color: #eab308; color: #422006; }
+.sticky-note-rose { background: #ffe4e6; border-top-color: #f43f5e; color: #4c0519; }
+.sticky-note-sky { background: #e0f2fe; border-top-color: #0ea5e9; color: #082f49; }
+.sticky-note-emerald { background: #d1fae5; border-top-color: #10b981; color: #022c22; }
+.sticky-note-violet { background: #ede9fe; border-top-color: #8b5cf6; color: #2e1065; }
+.sticky-note-orange { background: #ffedd5; border-top-color: #f97316; color: #431407; }
+
+/* Dark Mode Rich Tints */
+[data-theme='dark'] .sticky-note {
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+}
+[data-theme='dark'] .sticky-note-amber { background: rgba(245, 158, 11, 0.16); border-top-color: #fbbf24; }
+[data-theme='dark'] .sticky-note-rose { background: rgba(244, 63, 94, 0.16); border-top-color: #fb7185; }
+[data-theme='dark'] .sticky-note-sky { background: rgba(14, 165, 233, 0.16); border-top-color: #38bdf8; }
+[data-theme='dark'] .sticky-note-emerald { background: rgba(16, 185, 129, 0.16); border-top-color: #34d399; }
+[data-theme='dark'] .sticky-note-violet { background: rgba(139, 92, 246, 0.18); border-top-color: #a78bfa; }
+[data-theme='dark'] .sticky-note-orange { background: rgba(249, 115, 22, 0.16); border-top-color: #fb923c; }
+
+.sticky-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sticky-pin-tag,
+.sticky-proj-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.09);
+}
+
+[data-theme='dark'] .sticky-pin-tag,
+[data-theme='dark'] .sticky-proj-tag {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.sticky-note-actions {
+  display: inline-flex;
+  gap: 2px;
+  opacity: 0.55;
+  transition: opacity 0.14s ease;
+}
+
+.sticky-note:hover .sticky-note-actions {
+  opacity: 1;
+}
+
+.sticky-icon-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.sticky-icon-btn:hover,
+.sticky-icon-btn.active {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+[data-theme='dark'] .sticky-icon-btn:hover,
+[data-theme='dark'] .sticky-icon-btn.active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.sticky-note-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sticky-note-content {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  flex: 1;
+}
+
+.sticky-note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(15, 23, 42, 0.09);
+}
+
+[data-theme='dark'] .sticky-note-foot {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}

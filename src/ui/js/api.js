@@ -213,6 +213,21 @@ export const api = {
     return `/api/drive/files/${encodeURIComponent(fileId)}/download?${params.toString()}`;
   },
 
+  // Sticky Notes / Quick Ideas
+  listStickyNotes: ({ color = '', projectId = '', q = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (color) params.set('color', color);
+    if (projectId) params.set('projectId', projectId);
+    if (q) params.set('q', q);
+    const qs = params.toString();
+    return request(`/api/sticky-notes${qs ? `?${qs}` : ''}`);
+  },
+  createStickyNote: (payload) => request('/api/sticky-notes', jsonOptions('POST', payload)),
+  updateStickyNote: (id, payload) =>
+    request(`/api/sticky-notes/${encodeURIComponent(id)}`, jsonOptions('PATCH', payload)),
+  deleteStickyNote: (id) =>
+    request(`/api/sticky-notes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
   // Activity Logs
   listActivityLogs: ({ projectId = '', entityType = '', action = '', limit = 100 } = {}) => {
     const params = new URLSearchParams();

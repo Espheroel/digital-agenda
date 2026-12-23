@@ -12,6 +12,7 @@ import { registerAuthRoutes } from './routes/authRoutes.js';
 import { registerProjectRoutes } from './routes/projectRoutes.js';
 import { registerIdeaRoutes } from './routes/ideaRoutes.js';
 import { registerTaskRoutes } from './routes/taskRoutes.js';
+import { registerStickyNoteRoutes } from './routes/stickyNoteRoutes.js';
 import { registerDriveRoutes } from './routes/driveRoutes.js';
 import { registerActivityRoutes } from './routes/activityRoutes.js';
 
@@ -64,6 +65,7 @@ export function createApp({
   const handleProjectRoutes = registerProjectRoutes({ authDb, realtime, recordActivity });
   const handleIdeaRoutes = registerIdeaRoutes({ authDb, realtime, recordActivity });
   const handleTaskRoutes = registerTaskRoutes({ authDb, realtime, recordActivity });
+  const handleStickyNoteRoutes = registerStickyNoteRoutes({ authDb, realtime, recordActivity });
   const handleDriveRoutes = registerDriveRoutes({ authDb, driveService, config });
   const handleActivityRoutes = registerActivityRoutes({ authDb });
 
@@ -133,6 +135,7 @@ export function createApp({
           handleProjectRoutes,
           handleIdeaRoutes,
           handleTaskRoutes,
+          handleStickyNoteRoutes,
           handleDriveRoutes,
           handleActivityRoutes,
         ];

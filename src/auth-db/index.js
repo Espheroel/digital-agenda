@@ -4,6 +4,7 @@ import { createActivityLogsRepo } from './repositories/activityLogsRepo.js';
 import { createProjectsRepo } from './repositories/projectsRepo.js';
 import { createIdeasRepo } from './repositories/ideasRepo.js';
 import { createTasksRepo } from './repositories/tasksRepo.js';
+import { createStickyNotesRepo } from './repositories/stickyNotesRepo.js';
 import { createOAuthTokensRepo } from './repositories/oauthTokensRepo.js';
 import { createSupabaseAuthDb } from './supabaseStore.js';
 
@@ -20,6 +21,7 @@ export function createAuthDb(config, existingDb = null) {
   const projects = createProjectsRepo(db);
   const ideas = createIdeasRepo(db);
   const tasks = createTasksRepo(db);
+  const stickyNotes = createStickyNotesRepo(db);
   const oauthTokens = createOAuthTokensRepo(
     db,
     config.oauthTokenEncryptionKey || config.sessionSecret
@@ -33,6 +35,7 @@ export function createAuthDb(config, existingDb = null) {
     projects,
     ideas,
     tasks,
+    stickyNotes,
     oauthTokens,
     async init() {},
     close() {

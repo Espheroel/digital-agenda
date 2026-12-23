@@ -40,4 +40,10 @@ export const state = {
   workspaceLogs: [],
   logFilterProject: '',
   logFilterEntity: '',
+
+  stickyNotes: [],
+  stickyNotesLoading: false,
+  stickyFilterColor: '',
+  stickyFilterQuery: '',
+  stickyDraftColor: 'amber',
 };
