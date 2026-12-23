@@ -132,6 +132,69 @@ export const api = {
       method: 'POST',
       body: formData,
     }),
+  async uploadDriveFileChunked({
+    projectId,
+    folderId,
+    actorName = '',
+    file,
+    baseName = '',
+    note = '',
+    onProgress = null,
+  }) {
+    const initRes = await request(
+      '/api/drive/upload/init',
+      jsonOptions('POST', {
+        projectId,
+        folderId,
+        actorName,
+        originalName: file.name || 'dosya',
+        baseName,
+        mimeType: file.type || 'application/octet-stream',
+        totalSize: file.size,
+        note,
+      })
+    );
+
+    const chunkSize = initRes.chunkSize || 3 * 1024 * 1024;
+    const total = file.size;
+    let offset = 0;
+    let finalRes = null;
+
+    while (offset < total) {
+      const endExclusive = Math.min(offset + chunkSize, total);
+      const endInclusive = endExclusive - 1;
+      const slice = file.slice(offset, endExclusive);
+
+      const res = await request('/api/drive/upload/chunk', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'x-upload-token': initRes.uploadToken,
+          'x-chunk-start': String(offset),
+          'x-chunk-end': String(endInclusive),
+          'x-total-size': String(total),
+        },
+        body: slice,
+      });
+
+      offset = endExclusive;
+      onProgress?.({
+        loaded: offset,
+        total,
+        pct: Math.min(100, Math.round((offset / total) * 100)),
+      });
+
+      if (res.completed) {
+        finalRes = res;
+        break;
+      }
+    }
+
+    if (!finalRes?.file) {
+      throw new ApiError('Parçalı dosya yüklemesi tamamlanamadı.', { status: 500, code: 'UPLOAD_INCOMPLETE' });
+    }
+    return finalRes;
+  },
   patchDriveFile: (fileId, payloadOrFormData) => {
     if (payloadOrFormData instanceof FormData) {
       return request(`/api/drive/files/${encodeURIComponent(fileId)}`, {

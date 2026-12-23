@@ -110,12 +110,11 @@ export function loadConfig(overrides = {}) {
     isVercel;
   const rawDriveMode = String(rawEnv.DRIVE_MODE || 'mock').trim().toLowerCase();
   const driveMode = rawDriveMode === 'live' ? 'live' : 'mock';
-  // Vercel Functions enforce a 4.5 MB request body ceiling; default/cap to 4 MB on Vercel.
-  const defaultUploadMb = isVercel ? 4 : 25;
-  const maxAllowedUploadMb = isVercel ? 4 : 200;
+  // On Vercel, large files use 3 MB chunked Resumable Upload so no artificial size cap is needed (0 = unlimited).
+  const defaultUploadMb = isVercel ? 0 : 25;
   const maxUploadMb = toInt(rawEnv.MAX_UPLOAD_MB, defaultUploadMb, {
-    min: 1,
-    max: maxAllowedUploadMb,
+    min: 0,
+    max: 100_000,
   });
   const port = toInt(rawEnv.PORT, 3000, { min: 0, max: 65535 });
   const vercelHost =
@@ -166,7 +165,7 @@ export function loadConfig(overrides = {}) {
     host: rawEnv.HOST || '127.0.0.1',
     appBaseUrl,
     maxUploadMb,
-    maxUploadBytes: maxUploadMb * 1024 * 1024,
+    maxUploadBytes: maxUploadMb > 0 ? maxUploadMb * 1024 * 1024 : Number.POSITIVE_INFINITY,
 
     dbProvider,
     dbPath: resolveMaybeRelative(rawEnv.DB_PATH || './data/ajanda.db'),

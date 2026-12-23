@@ -317,7 +317,6 @@ function renderDriveTab(state) {
   const showOAuthConnect =
     Boolean(state.driveStatus?.oauthClientConfigured) && !state.driveStatus?.configured;
 
-  const maxMb = state.config?.maxUploadMb || 4;
   const searchQ = String(state.driveSearchQuery || '').trim().toLowerCase();
   const visibleDriveFiles = searchQ
     ? state.driveFiles.filter((f) =>
@@ -357,7 +356,7 @@ function renderDriveTab(state) {
           <div class="drive-dropzone" id="drive-dropzone" role="button" tabindex="0" aria-label="Dosyayı buraya sürükleyip bırakın veya tıklayın">
             <div class="drive-dropzone-title">Dosyayı buraya sürükleyip bırakın veya seçmek için tıklayın</div>
             <div class="drive-dropzone-sub">
-              Otomatik <code>_v1</code> versiyonlama · Maksimum boyut: <strong>${escapeHtml(String(maxMb))} MB</strong> (PDF, Görsel, Office, CSV, ZIP, TXT)
+              Otomatik <code>_v1</code> versiyonlama · <strong>Sınırsız boyut</strong> (3 MB parçalı Google Drive Resumable Upload)
             </div>
             <input id="drive-drop-input" type="file" class="hidden" />
           </div>
@@ -506,9 +505,7 @@ function renderDriveTab(state) {
     }
 
     <div class="info-banner" style="margin-top:16px;">
-      <strong>Güvenlik Sınırı:</strong> Drive istekleri yalnızca backend proxy (<code>/api/drive/files</code>, <code>/api/drive/upload</code>, <code>PATCH /api/drive/files/:id</code>) üzerinden çalışır ve her istekte <code>folderId</code> ile projenin <code>drive_folder_id</code> eşleşmesi doğrulanır. Maksimum yükleme boyutu: <strong>${escapeHtml(
-        String(state.config?.maxUploadMb || 25)
-      )} MB</strong> (aşılırsa 413, desteklenmeyen MIME tiplerinde 415 döner).
+      <strong>Güvenlik Sınırı:</strong> Drive istekleri yalnızca backend proxy (<code>/api/drive/files</code>, <code>/api/drive/upload/init</code> + <code>/chunk</code>, <code>PATCH /api/drive/files/:id</code>) üzerinden çalışır ve her istekte <code>folderId</code> ile projenin <code>drive_folder_id</code> eşleşmesi doğrulanır. Büyük dosyalar 3 MB parçalarla Google Drive Resumable Upload üzerinden boyut sınırı olmadan aktarılır.
     </div>
   `;
 }
@@ -1020,15 +1017,6 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
   });
 
   function openDriveUploadModal(preselectedFile = null) {
-    const maxMb = state.config?.maxUploadMb || 4;
-    if (preselectedFile && preselectedFile.size > maxMb * 1024 * 1024) {
-      toast(
-        `"${preselectedFile.name}" boyutu ${formatBytes(preselectedFile.size)} — üst sınır ${maxMb} MB.`,
-        'error'
-      );
-      return;
-    }
-
     openModal({
       title: 'Drive Klasörüne Yeni Dosya Yükle',
       bodyHtml: `
@@ -1041,9 +1029,7 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
                 ? `<div class="field-hint">Bırakılan dosya hazır: <strong class="mono">${escapeHtml(
                     preselectedFile.name
                   )}</strong> (${escapeHtml(formatBytes(preselectedFile.size))})</div>`
-                : `<div class="field-hint">Maksimum dosya boyutu: <strong>${escapeHtml(
-                    String(maxMb)
-                  )} MB</strong></div>`
+                : `<div class="field-hint">Büyük dosyalar 3 MB parçalar halinde <strong>boyut sınırı olmadan</strong> yüklenir.</div>`
             }
           </div>
           <div class="field">
@@ -1057,6 +1043,14 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
             <label for="du-note">Not / Açıklama</label>
             <input id="du-note" class="input" placeholder="İlk taslak yüklendi" />
           </div>
+          <div id="du-progress-wrap" class="hidden" style="margin-bottom:14px;">
+            <div class="toolbar" style="margin-bottom:4px;">
+              <span style="font-size:12px; color:var(--text-muted);" id="du-progress-label">Yükleniyor… %0</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="du-progress-bar" style="width:0%;"></div>
+            </div>
+          </div>
           <div class="modal-foot">
             <button type="button" class="btn btn-secondary" data-modal-close>İptal</button>
             <button type="submit" class="btn btn-primary">Yükle</button>
@@ -1067,6 +1061,9 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
         const fileInput = modalEl.querySelector('#du-file');
         const baseInput = modalEl.querySelector('#du-basename');
         const previewEl = modalEl.querySelector('#du-preview');
+        const progressWrap = modalEl.querySelector('#du-progress-wrap');
+        const progressBar = modalEl.querySelector('#du-progress-bar');
+        const progressLabel = modalEl.querySelector('#du-progress-label');
 
         const activeFile = () => fileInput.files?.[0] || preselectedFile;
         const updatePreview = () => {
@@ -1081,23 +1078,25 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
           evt.preventDefault();
           const f = activeFile();
           if (!f) return;
-          if (f.size > maxMb * 1024 * 1024) {
-            toast(`Dosya boyutu (${formatBytes(f.size)}) izin verilen ${maxMb} MB sınırını aşıyor.`, 'error');
-            return;
-          }
           const btn = form.querySelector('button[type="submit"]');
           btn.disabled = true;
-
-          const fd = new FormData();
-          fd.append('projectId', project.id);
-          fd.append('folderId', folderId);
-          fd.append('actorName', state.user?.name || '');
-          fd.append('file', f);
-          fd.append('baseName', baseInput.value.trim());
-          fd.append('note', form.querySelector('#du-note').value.trim());
+          progressWrap.classList.remove('hidden');
+          progressBar.style.width = '5%';
+          progressLabel.textContent = `Yükleme başlatılıyor… (0 / ${formatBytes(f.size)})`;
 
           try {
-            const { file } = await api.uploadDriveFile(fd);
+            const { file } = await api.uploadDriveFileChunked({
+              projectId: project.id,
+              folderId,
+              actorName: state.user?.name || '',
+              file: f,
+              baseName: baseInput.value.trim(),
+              note: form.querySelector('#du-note').value.trim(),
+              onProgress({ loaded, total, pct }) {
+                progressBar.style.width = `${pct}%`;
+                progressLabel.textContent = `Yükleniyor… %${pct} (${formatBytes(loaded)} / ${formatBytes(total)})`;
+              },
+            });
             close();
             toast(`"${file.name}" başarıyla yüklendi.`, 'success');
             await Promise.all([
@@ -1107,6 +1106,7 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
             ]);
           } catch (err) {
             btn.disabled = false;
+            progressWrap.classList.add('hidden');
             toast(err.message, 'error');
             actions.loadProjectLogs(project.id, { silent: true });
             actions.refreshDriveStatus();

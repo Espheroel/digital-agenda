@@ -44,6 +44,9 @@ const BLOCKED_EXTENSIONS = new Set([
 ]);
 
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+// 3 MB = 12 * 256 KB (strict multiple of Google Drive's 256 KB resumable granularity, safely under Vercel's 4.5 MB cap)
+export const RESUMABLE_CHUNK_SIZE_BYTES = 3 * 1024 * 1024;
+const RESUMABLE_TOKEN_TTL_MS = 60 * 60 * 1000;
 
 function normalizeMime(rawMime) {
   return String(rawMime || '').split(';')[0].trim().toLowerCase();
@@ -256,8 +259,8 @@ export function createDriveService({
     return validProjectFolder;
   }
 
-  function validateUploadFile(buffer, originalName, rawMimeType) {
-    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+  function validateFileMeta(originalName, rawMimeType, totalSize = null) {
+    if (totalSize !== null && (!Number.isFinite(totalSize) || totalSize <= 0)) {
       throw new DriveError({
         code: DRIVE_ERROR_CODES.DRIVE_VALIDATION_ERROR,
         httpStatus: 400,
@@ -265,18 +268,6 @@ export function createDriveService({
         retryable: false,
       });
     }
-    if (buffer.length > config.maxUploadBytes) {
-      const limitHint = config.isVercel
-        ? `Vercel serverless limitiyle uyumlu üst sınırı (${config.maxUploadMb} MB)`
-        : `izin verilen üst sınırı (${config.maxUploadMb} MB)`;
-      throw new DriveError({
-        code: DRIVE_ERROR_CODES.DRIVE_FILE_TOO_LARGE,
-        httpStatus: 413,
-        userMessage: `Dosya boyutu ${limitHint} aşıyor.`,
-        retryable: false,
-      });
-    }
-
     const { ext } = splitExtension(originalName || '');
     if (ext && BLOCKED_EXTENSIONS.has(ext)) {
       throw new DriveError({
@@ -304,6 +295,55 @@ export function createDriveService({
     }
 
     return resolvedMime || 'application/octet-stream';
+  }
+
+  function validateUploadFile(buffer, originalName, rawMimeType) {
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      throw new DriveError({
+        code: DRIVE_ERROR_CODES.DRIVE_VALIDATION_ERROR,
+        httpStatus: 400,
+        userMessage: 'Yüklenecek dosya boş olamaz.',
+        retryable: false,
+      });
+    }
+    if (Number.isFinite(config.maxUploadBytes) && buffer.length > config.maxUploadBytes) {
+      throw new DriveError({
+        code: DRIVE_ERROR_CODES.DRIVE_FILE_TOO_LARGE,
+        httpStatus: 413,
+        userMessage: `Dosya boyutu izin verilen üst sınırı (${config.maxUploadMb} MB) aşıyor.`,
+        retryable: false,
+      });
+    }
+
+    return validateFileMeta(originalName, rawMimeType, buffer.length);
+  }
+
+  function encryptUploadToken(payload) {
+    const key = crypto.createHash('sha256').update(oauthStateSecret).digest();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const enc = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `${iv.toString('base64url')}.${tag.toString('base64url')}.${enc.toString('base64url')}`;
+  }
+
+  function decryptUploadToken(token) {
+    const parts = String(token || '').split('.');
+    if (parts.length !== 3) return null;
+    try {
+      const key = crypto.createHash('sha256').update(oauthStateSecret).digest();
+      const iv = Buffer.from(parts[0], 'base64url');
+      const tag = Buffer.from(parts[1], 'base64url');
+      const enc = Buffer.from(parts[2], 'base64url');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(tag);
+      const raw = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
   }
 
   async function runProtected(fn, { projectId, actorName, actorId, actionName, targetMeta = {} }) {
@@ -887,10 +927,177 @@ export function createDriveService({
     };
   }
 
+  async function initChunkedProjectUpload({
+    project,
+    actor,
+    actorName = '',
+    requestedFolderId = null,
+    originalName,
+    customBaseName = '',
+    mimeType = 'application/octet-stream',
+    totalSize,
+    note = '',
+  }) {
+    const { client, warning } = resolveActiveClient(actor?.id || null);
+    const folderId = assertProjectFolderMatch(project, requestedFolderId);
+    const parsedTotal = Number(totalSize);
+    const resolvedMime = validateFileMeta(originalName, mimeType, parsedTotal);
+    const resolvedActor = resolveActor(actor, actorName);
+    const finalNote = String(note || '').trim();
+    const naming = buildInitialVersionName(originalName, { customBaseName });
+
+    const { uploadSessionUri } = await runProtected(
+      () =>
+        client.initResumableUpload(
+          {
+            folderId,
+            fileName: naming.fileName,
+            mimeType: resolvedMime,
+            totalSize: parsedTotal,
+            description: finalNote,
+          },
+          { userId: actor?.id || null }
+        ),
+      {
+        projectId: project.id,
+        actorId: resolvedActor.actorId,
+        actorName: resolvedActor.actorName,
+        actionName: 'initResumableUpload',
+        targetMeta: { folderId, fileName: naming.fileName },
+      }
+    );
+
+    const uploadToken = encryptUploadToken({
+      uri: uploadSessionUri,
+      projectId: project.id,
+      folderId,
+      fileName: naming.fileName,
+      originalName: String(originalName || ''),
+      mimeType: resolvedMime,
+      totalSize: parsedTotal,
+      note: finalNote,
+      actorId: resolvedActor.actorId,
+      actorName: resolvedActor.actorName,
+      mode: client.mode,
+      exp: Date.now() + RESUMABLE_TOKEN_TTL_MS,
+    });
+
+    return {
+      uploadToken,
+      fileName: naming.fileName,
+      chunkSize: RESUMABLE_CHUNK_SIZE_BYTES,
+      ...responseEnvelopeMeta(client, warning, actor?.id || null),
+    };
+  }
+
+  async function uploadChunkedProjectFile({ uploadToken, chunkBuffer, start, end, totalSize, actor }) {
+    const session = decryptUploadToken(uploadToken);
+    if (!session) {
+      throw new DriveError({
+        code: DRIVE_ERROR_CODES.DRIVE_VALIDATION_ERROR,
+        httpStatus: 400,
+        userMessage: 'Parçalı yükleme oturumu geçersiz veya süresi dolmuş. Lütfen tekrar deneyin.',
+        retryable: false,
+      });
+    }
+    if (session.actorId && actor?.id && session.actorId !== actor.id) {
+      throw new DriveError({
+        code: DRIVE_ERROR_CODES.DRIVE_AUTH_FAILED,
+        httpStatus: 403,
+        userMessage: 'Bu yükleme oturumu başka bir kullanıcıya ait.',
+        retryable: false,
+      });
+    }
+    if (!Buffer.isBuffer(chunkBuffer) || chunkBuffer.length === 0) {
+      throw new DriveError({
+        code: DRIVE_ERROR_CODES.DRIVE_VALIDATION_ERROR,
+        httpStatus: 400,
+        userMessage: 'Yüklenen dosya parçası boş olamaz.',
+        retryable: false,
+      });
+    }
+    if (Number(totalSize) !== session.totalSize || start < 0 || end < start || end >= session.totalSize) {
+      throw new DriveError({
+        code: DRIVE_ERROR_CODES.DRIVE_VALIDATION_ERROR,
+        httpStatus: 400,
+        userMessage: 'Geçersiz dosya parçası aralığı (Content-Range).',
+        retryable: false,
+      });
+    }
+
+    const { client, warning } = resolveActiveClient(actor?.id || null);
+    const result = await runProtected(
+      () =>
+        client.uploadResumableChunk(
+          {
+            uploadSessionUri: session.uri,
+            chunkBuffer,
+            start,
+            end,
+            totalSize: session.totalSize,
+            mimeType: session.mimeType,
+          },
+          { userId: actor?.id || null }
+        ),
+      {
+        projectId: session.projectId,
+        actorId: session.actorId,
+        actorName: session.actorName,
+        actionName: 'uploadResumableChunk',
+        targetMeta: { folderId: session.folderId, fileName: session.fileName, start, end },
+      }
+    );
+
+    if (!result.completed) {
+      return {
+        completed: false,
+        receivedBytes: end + 1,
+        totalSize: session.totalSize,
+      };
+    }
+
+    const uploaded = result.file;
+    listCache.invalidate(session.folderId);
+    if (projectsRepo) await projectsRepo.touchUpdatedAt(session.projectId);
+
+    await logActivity({
+      projectId: session.projectId,
+      actorId: session.actorId,
+      actorName: session.actorName,
+      action: 'upload',
+      driveFileId: uploaded.id,
+      entityType: 'drive_file',
+      entityId: uploaded.id,
+      summary: `"${uploaded.name}" dosyası parçalı yükleme ile Drive klasörüne yüklendi.`,
+      meta: {
+        folderId: session.folderId,
+        fileName: uploaded.name,
+        originalName: session.originalName,
+        version: uploaded.versionLabel,
+        size: uploaded.size,
+        mimeType: uploaded.mimeType,
+        note: session.note,
+        chunked: true,
+        mode: client.mode,
+      },
+    });
+
+    if (realtime) {
+      realtime.broadcast('drive:file_uploaded', { projectId: session.projectId, file: uploaded });
+    }
+    return {
+      completed: true,
+      file: uploaded,
+      ...responseEnvelopeMeta(client, warning, actor?.id || null),
+    };
+  }
+
   return {
     listRootFolderFiles,
     listProjectFiles,
     uploadProjectFile,
+    initChunkedProjectUpload,
+    uploadChunkedProjectFile,
     updateProjectFile,
     downloadProjectFile,
     startOAuthFlow,

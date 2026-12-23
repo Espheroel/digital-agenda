@@ -250,11 +250,113 @@ export function createGoogleDriveClient(driveConfig, oauthAuth, { fetchFn = fetc
     };
   }
 
+  async function initResumableUpload(
+    { folderId, fileName, mimeType, totalSize, description = '' },
+    opts = {}
+  ) {
+    const params = new URLSearchParams({
+      uploadType: 'resumable',
+      fields: FILE_FIELDS,
+    });
+    if (supportsAllDrives) params.set('supportsAllDrives', 'true');
+
+    const metadata = {
+      name: fileName,
+      parents: [folderId],
+      description: description || undefined,
+    };
+
+    const res = await request(`${DRIVE_UPLOAD_BASE}/files?${params.toString()}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': mimeType || 'application/octet-stream',
+        'X-Upload-Content-Length': String(totalSize),
+      },
+      body: JSON.stringify(metadata),
+      targetType: 'folder',
+      userId: opts.userId || null,
+      sessionAccessToken: opts.sessionAccessToken || null,
+    });
+
+    const uploadSessionUri = res.headers.get('location') || '';
+    if (!uploadSessionUri) {
+      throw new DriveError({
+        code: DRIVE_ERROR_CODES.DRIVE_UPSTREAM_UNAVAILABLE,
+        httpStatus: 502,
+        userMessage: 'Google Drive resumable upload oturum adresi (Location) alınamadı.',
+        retryable: true,
+      });
+    }
+    return { uploadSessionUri };
+  }
+
+  async function uploadResumableChunk(
+    { uploadSessionUri, chunkBuffer, start, end, totalSize, mimeType },
+    opts = {}
+  ) {
+    const token = await oauthAuth.getAccessToken({
+      sessionAccessToken: opts.sessionAccessToken || null,
+      userId: opts.userId || null,
+    });
+
+    let res;
+    try {
+      res = await fetchFn(uploadSessionUri, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': mimeType || 'application/octet-stream',
+          'Content-Length': String(chunkBuffer.length),
+          'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+        },
+        body: chunkBuffer,
+        signal: AbortSignal.timeout(Math.max(timeoutMs, 30_000)),
+      });
+    } catch (networkErr) {
+      throw new DriveError({
+        code: DRIVE_ERROR_CODES.DRIVE_UPSTREAM_UNAVAILABLE,
+        httpStatus: 503,
+        userMessage: 'Google Drive parça yüklemesi sırasında bağlantı kesildi.',
+        retryable: true,
+        details: { error: networkErr.message },
+      });
+    }
+
+    if (res.status === 308) {
+      return { completed: false, nextOffset: end + 1 };
+    }
+
+    if (res.ok) {
+      const payload = await res.json();
+      return { completed: true, file: normalizeDriveFile(payload) };
+    }
+
+    let errBody = null;
+    const ct = res.headers.get('content-type') || '';
+    if (ct.includes('application/json')) errBody = await res.json().catch(() => null);
+    else errBody = await res.text().catch(() => null);
+
+    throw classifyGoogleDriveError({
+      status: res.status,
+      body: errBody,
+      headers: res.headers,
+      targetType: 'file',
+      driveFlags: { supportsAllDrives, includeItemsFromAllDrives: false },
+      oauthContext: await oauthAuth.getDiagnosticContext({
+        userId: opts.userId || null,
+        resolveIfMissing: false,
+      }),
+    });
+  }
+
   return {
     mode: 'live',
     listFiles,
     getFileMetadata,
     uploadNewFile,
+    initResumableUpload,
+    uploadResumableChunk,
     updateFileMetadata,
     updateExistingFile,
     downloadFile,

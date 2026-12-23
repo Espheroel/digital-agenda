@@ -1,4 +1,4 @@
-import { HttpError, readJsonBody, readMultipartForm, sendJson } from '../httpUtils.js';
+import { HttpError, readJsonBody, readMultipartForm, readRawBody, sendJson } from '../httpUtils.js';
 
 function isUploadedFile(value) {
   return value && typeof value === 'object' && typeof value.arrayBuffer === 'function' && value.size > 0;
@@ -90,6 +90,63 @@ export function registerDriveRoutes({ authDb, driveService, config }) {
         skipCache,
       });
       sendJson(res, 200, result);
+      return true;
+    }
+
+    if (method === 'POST' && pathname === '/api/drive/upload/init') {
+      const body = await readJsonBody(req);
+      const projectId = String(body.projectId || '').trim();
+      const folderId = String(body.folderId || '').trim();
+      const actorName = String(body.actorName || '').trim();
+      const originalName = String(body.originalName || '').trim();
+      const customBaseName = String(body.baseName || '').trim();
+      const mimeType = String(body.mimeType || 'application/octet-stream').trim();
+      const totalSize = Number(body.totalSize || 0);
+      const note = String(body.note || body.description || '').trim();
+
+      const project = await resolveProject(authDb, projectId);
+      if (!originalName) {
+        throw new HttpError('Dosya adı ("originalName") zorunludur.', 400, 'VALIDATION_ERROR');
+      }
+
+      const result = await driveService.initChunkedProjectUpload({
+        project,
+        actor: user,
+        actorName,
+        requestedFolderId: folderId || null,
+        originalName,
+        customBaseName,
+        mimeType,
+        totalSize,
+        note,
+      });
+      sendJson(res, 200, result);
+      return true;
+    }
+
+    if (method === 'PUT' && pathname === '/api/drive/upload/chunk') {
+      const uploadToken = String(req.headers['x-upload-token'] || '').trim();
+      const start = Number.parseInt(String(req.headers['x-chunk-start'] ?? ''), 10);
+      const end = Number.parseInt(String(req.headers['x-chunk-end'] ?? ''), 10);
+      const totalSize = Number.parseInt(String(req.headers['x-total-size'] ?? ''), 10);
+      if (!uploadToken || Number.isNaN(start) || Number.isNaN(end) || Number.isNaN(totalSize)) {
+        throw new HttpError(
+          'Parçalı yükleme başlıkları (x-upload-token, x-chunk-start, x-chunk-end, x-total-size) eksik.',
+          400,
+          'VALIDATION_ERROR'
+        );
+      }
+      // Each chunk stays safely under Vercel's 4.5 MB platform request limit
+      const chunkBuffer = await readRawBody(req, 4 * 1024 * 1024);
+      const result = await driveService.uploadChunkedProjectFile({
+        uploadToken,
+        chunkBuffer,
+        start,
+        end,
+        totalSize,
+        actor: user,
+      });
+      sendJson(res, result.completed ? 201 : 200, result);
       return true;
     }
 

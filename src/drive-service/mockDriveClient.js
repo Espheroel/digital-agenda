@@ -250,11 +250,60 @@ export function createMockDriveClient(driveConfig, { modeLabel = 'mock' } = {}) 
     };
   }
 
+  const resumableSessions = new Map();
+
+  async function initResumableUpload({ folderId, fileName, mimeType, totalSize, description = '' }) {
+    const sessionId = `mock_res_${crypto.randomUUID().slice(0, 12)}`;
+    const tmpDir = path.join(rootDir, '_resumable');
+    fs.mkdirSync(tmpDir, { recursive: true });
+    const partPath = path.join(tmpDir, `${sessionId}.part`);
+    fs.writeFileSync(partPath, Buffer.alloc(0));
+    resumableSessions.set(sessionId, {
+      folderId,
+      fileName,
+      mimeType,
+      totalSize,
+      description,
+      partPath,
+    });
+    return { uploadSessionUri: `mock://${sessionId}` };
+  }
+
+  async function uploadResumableChunk({ uploadSessionUri, chunkBuffer, end, totalSize }) {
+    const sessionId = String(uploadSessionUri || '').replace(/^mock:\/\//, '');
+    const session = resumableSessions.get(sessionId);
+    if (!session) {
+      throw new DriveError({
+        code: DRIVE_ERROR_CODES.DRIVE_VALIDATION_ERROR,
+        httpStatus: 400,
+        userMessage: 'Mock parçalı yükleme oturumu bulunamadı veya süresi doldu.',
+        retryable: false,
+      });
+    }
+    fs.appendFileSync(session.partPath, chunkBuffer);
+    if (end + 1 < totalSize) {
+      return { completed: false, nextOffset: end + 1 };
+    }
+    const fullBuffer = fs.readFileSync(session.partPath);
+    fs.rmSync(session.partPath, { force: true });
+    resumableSessions.delete(sessionId);
+    const file = await uploadNewFile({
+      folderId: session.folderId,
+      fileName: session.fileName,
+      mimeType: session.mimeType,
+      buffer: fullBuffer,
+      description: session.description,
+    });
+    return { completed: true, file };
+  }
+
   return {
     mode: modeLabel,
     listFiles,
     getFileMetadata,
     uploadNewFile,
+    initResumableUpload,
+    uploadResumableChunk,
     updateFileMetadata,
     updateExistingFile,
     downloadFile,
