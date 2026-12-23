@@ -78,11 +78,13 @@ describe('Vercel production readiness (env, cookies, limits, stateless OAuth)', 
     assert.equal(result.connectedEmail, 'ekip@example.com');
   });
 
-  it('ships valid vercel.json with Fluid Compute and UI file inclusion', () => {
+  it('ships valid vercel.json with Fluid Compute, outputDirectory, and UI file inclusion', () => {
     const raw = fs.readFileSync(path.join(PROJECT_ROOT, 'vercel.json'), 'utf8');
     const parsed = JSON.parse(raw);
     assert.equal(parsed.fluid, true);
+    assert.equal(parsed.outputDirectory, 'dist/ui');
     assert.equal(parsed.functions['api/index.js'].includeFiles, 'src/ui/**');
+    assert.equal(parsed.rewrites[0].source, '/api/(.*)');
     assert.equal(parsed.rewrites[0].destination, '/api/index.js');
     assert.ok(fs.existsSync(path.join(PROJECT_ROOT, 'api', 'index.js')));
   });
