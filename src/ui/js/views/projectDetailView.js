@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { renderTextWithMentions } from '../notifications.js';
 import {
   IDEA_STATUS_META,
   PROJECT_STATUS_META,
@@ -163,7 +164,7 @@ function renderIdeasTab(state) {
                                     <div class="comment-body">
                                       <div><strong>${escapeHtml(
                                         c.author_name || c.authorName
-                                      )}</strong> ${escapeHtml(c.body)}</div>
+                                      )}</strong> ${renderTextWithMentions(c.body)}</div>
                                       <div class="comment-meta">${escapeHtml(
                                         formatDateTime(c.created_at || c.createdAt)
                                       )}</div>
@@ -174,7 +175,7 @@ function renderIdeasTab(state) {
                               .join('')
                       }
                       <form class="comment-form" data-comment-form="${escapeHtml(idea.id)}">
-                        <input class="input" name="body" placeholder="Yorum ekle…" required />
+                        <input class="input" name="body" placeholder="Yorum ekle… (@isim ile bahsedebilirsiniz)" required />
                         <button type="submit" class="btn btn-secondary btn-sm">Gönder</button>
                       </form>
                     </div>

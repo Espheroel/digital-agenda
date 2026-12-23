@@ -22,7 +22,7 @@ export function createApp({
   fetchFnOverride = fetch,
 } = {}) {
   const authDb = createAuthDb(config, db);
-  const realtime = createRealtimeHub();
+  const realtime = createRealtimeHub(config);
 
   const driveService = createDriveService({
     config,

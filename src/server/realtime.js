@@ -1,5 +1,27 @@
-export function createRealtimeHub() {
+const SUPABASE_REALTIME_TOPIC = 'ajanda:workspace';
+
+function buildLightweightSignal(event, payload = {}) {
+  return {
+    event,
+    projectId: payload?.projectId || payload?.project_id || null,
+    ideaId: payload?.ideaId || payload?.idea?.id || null,
+    taskId: payload?.taskId || payload?.task?.id || null,
+    title: payload?.idea?.title || payload?.task?.title || payload?.file?.name || null,
+    ts: Date.now(),
+  };
+}
+
+export function createRealtimeHub(config = null, { fetchFn = fetch } = {}) {
   const clients = new Set();
+  const canBroadcastSupabase = Boolean(
+    config?.dbProvider === 'supabase' &&
+      config?.supabase?.url &&
+      config?.supabase?.secretKey
+  );
+  const supabaseBroadcastUrl = canBroadcastSupabase
+    ? `${String(config.supabase.url).replace(/\/+$/, '')}/realtime/v1/api/broadcast`
+    : '';
+  const supabaseSecretKey = canBroadcastSupabase ? config.supabase.secretKey : '';
 
   const heartbeatTimer = setInterval(() => {
     for (const client of clients) {
@@ -45,6 +67,31 @@ export function createRealtimeHub() {
     res.on('error', cleanup);
   }
 
+  function pushSupabaseBroadcast(event, payload) {
+    if (!canBroadcastSupabase || event === 'connected') return;
+    const signal = buildLightweightSignal(event, payload);
+    fetchFn(supabaseBroadcastUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: supabaseSecretKey,
+        Authorization: `Bearer ${supabaseSecretKey}`,
+      },
+      body: JSON.stringify({
+        messages: [
+          {
+            topic: SUPABASE_REALTIME_TOPIC,
+            event: 'workspace_event',
+            payload: signal,
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(4000),
+    }).catch(() => {
+      // Non-fatal: clients have polling fallback if broadcast fails
+    });
+  }
+
   function broadcast(event, payload = {}) {
     for (const client of clients) {
       if (client.projectId && payload.projectId && client.projectId !== payload.projectId) {
@@ -56,6 +103,7 @@ export function createRealtimeHub() {
         clients.delete(client);
       }
     }
+    pushSupabaseBroadcast(event, payload);
   }
 
   function closeAll() {
@@ -75,5 +123,6 @@ export function createRealtimeHub() {
     broadcast,
     closeAll,
     clientCount: () => clients.size,
+    supabaseBroadcastEnabled: canBroadcastSupabase,
   };
 }

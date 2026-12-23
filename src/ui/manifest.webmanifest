@@ -1,0 +1,19 @@
+{
+  "name": "Dijital Ajanda ve Proje Takip",
+  "short_name": "Dijital Ajanda",
+  "description": "Ekip proje takibi, ortak fikir havuzu, ajanda ve güvenli Google Drive çalışma alanı.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0d13",
+  "theme_color": "#0f172a",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

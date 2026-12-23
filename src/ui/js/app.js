@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { createCommandPaletteController } from './commandPalette.js';
+import { buildNotifications, createNotificationController } from './notifications.js';
 import { createRealtimeClient } from './realtime.js';
 import { createSidepeekController } from './sidepeek.js';
 import { state } from './state.js';
@@ -15,8 +16,22 @@ const toastRoot = document.getElementById('toast-container');
 const modalRoot = document.getElementById('modal-root');
 const sidepeekRoot = document.getElementById('sidepeek-root');
 const cmdkRoot = document.getElementById('cmdk-root');
+const notifRoot = document.getElementById('notif-root');
 
 const sidepeek = createSidepeekController(sidepeekRoot);
+let deferredPwaPrompt = null;
+
+window.addEventListener('beforeinstallprompt', (evt) => {
+  evt.preventDefault();
+  deferredPwaPrompt = evt;
+  if (state.user) safeRenderShell();
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
 
 function applyTheme(theme) {
   const next = theme === 'dark' ? 'dark' : 'light';
@@ -155,11 +170,14 @@ function renderShell() {
       : state.sseStatus === 'reconnecting'
         ? 'dot-amber'
         : 'dot-red';
-  const sseText =
+  const unreadNotifCount = buildNotifications(state).filter((n) => n.unread).length;
+  const realtimeLabel =
     state.sseStatus === 'connected'
-      ? 'Canlı bağlı'
+      ? state.config?.dbProvider === 'supabase'
+        ? 'Realtime (WS)'
+        : 'Canlı bağlı'
       : state.sseStatus === 'reconnecting'
-        ? 'Polling fallback aktif'
+        ? 'Polling fallback'
         : 'Çevrimdışı';
 
   const driveModeText = state.driveStatus
@@ -205,9 +223,15 @@ function renderShell() {
           </div>
         </nav>
 
+        ${
+          deferredPwaPrompt
+            ? `<button type="button" class="pwa-install-btn" id="btn-pwa-install">⬇ Uygulamayı Kur (PWA)</button>`
+            : ''
+        }
+
         <div class="sidebar-status">
           <div class="status-row">
-            <span><span class="dot ${sseDot}"></span>${sseText}</span>
+            <span><span class="dot ${sseDot}"></span>${realtimeLabel}</span>
           </div>
           <div class="status-row">
             <span style="color:#cbd5e1;">${escapeHtml(driveModeText)}</span>
@@ -242,13 +266,17 @@ function renderShell() {
               <span>Hızlı Ara…</span>
               <span class="kbd">Ctrl+K</span>
             </button>
+            <button type="button" class="notif-btn" id="btn-open-notifs" title="Bildirim Merkezi">
+              🔔
+              ${unreadNotifCount > 0 ? `<span class="notif-badge">${unreadNotifCount}</span>` : ''}
+            </button>
             <button type="button" class="theme-toggle-btn" id="btn-toggle-theme" title="${
               state.theme === 'dark' ? 'Aydınlık Tema' : 'Karanlık Tema'
             }">
               ${state.theme === 'dark' ? '☀️' : '🌙'}
             </button>
             <span class="badge ${state.sseStatus === 'connected' ? 'badge-green' : 'badge-amber'}">
-              ${sseText}
+              ${realtimeLabel}
             </span>
           </div>
         </header>
@@ -267,6 +295,18 @@ function renderShell() {
     cmdk.open();
   });
 
+  appRoot.querySelector('#btn-open-notifs')?.addEventListener('click', () => {
+    notifs.open();
+  });
+
+  appRoot.querySelector('#btn-pwa-install')?.addEventListener('click', async () => {
+    if (!deferredPwaPrompt) return;
+    deferredPwaPrompt.prompt();
+    await deferredPwaPrompt.userChoice.catch(() => {});
+    deferredPwaPrompt = null;
+    safeRenderShell();
+  });
+
   appRoot.querySelector('#btn-toggle-theme')?.addEventListener('click', () => {
     toggleTheme();
   });
@@ -275,6 +315,7 @@ function renderShell() {
     realtime.disconnect();
     sidepeek.close();
     cmdk.close();
+    notifs.close();
     await api.logout().catch(() => {});
     state.user = null;
     state.currentProject = null;
@@ -571,6 +612,14 @@ const cmdk = createCommandPaletteController(cmdkRoot, {
   toast,
 });
 
+const notifs = createNotificationController(notifRoot, {
+  state,
+  actions,
+  sidepeek,
+  toast,
+  onBadgeChange: () => safeRenderShell(),
+});
+
 function renderAuth() {
   renderAuthView(appRoot, {
     seedDemoData: state.config?.seedDemoData !== false,
@@ -587,8 +636,10 @@ async function bootstrapWorkspace() {
     actions.loadTeam(),
     actions.refreshDriveStatus(),
     actions.loadProjects({ silent: true }),
+    actions.loadAgenda({ silent: true }),
+    actions.loadWorkspaceLogs({ silent: true }),
   ]);
-  realtime.connect();
+  realtime.connect(state.config);
   state.route = 'projects';
   renderShell();
 }

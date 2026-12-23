@@ -233,11 +233,14 @@ export function loadConfig(overrides = {}) {
  * Never includes SESSION_SECRET, OAuth client secret, refresh token, or access token.
  */
 export function getPublicConfig(config) {
+  const supabaseConfigured = Boolean(config.supabase?.url && config.supabase?.publishableKey);
   return {
     nodeEnv: config.nodeEnv,
     maxUploadMb: config.maxUploadMb,
     dbProvider: config.dbProvider || 'sqlite',
-    supabaseConfigured: Boolean(config.supabase?.url && config.supabase?.publishableKey),
+    supabaseConfigured,
+    supabaseUrl: supabaseConfigured ? config.supabase.url : '',
+    supabasePublishableKey: supabaseConfigured ? config.supabase.publishableKey : '',
     driveMode: config.drive.mode,
     driveRootFolderId: config.drive.rootFolderId || '',
     driveRateLimitPerMin: config.drive.rateLimitPerMin,

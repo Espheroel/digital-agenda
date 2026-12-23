@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { renderTextWithMentions } from './notifications.js';
 import {
   IDEA_STATUS_META,
   TASK_PRIORITY_META,
@@ -365,7 +366,7 @@ export function createSidepeekController(rootEl) {
                             c.authorColor || '#64748b'
                           )}">${escapeHtml(getInitials(c.author_name || c.authorName))}</span>
                           <div class="comment-body">
-                            <div><strong>${escapeHtml(c.author_name || c.authorName)}</strong> ${escapeHtml(
+                            <div><strong>${escapeHtml(c.author_name || c.authorName)}</strong> ${renderTextWithMentions(
                               c.body
                             )}</div>
                             <div class="comment-meta">${escapeHtml(
