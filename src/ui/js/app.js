@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { createCommandPaletteController } from './commandPalette.js';
+import { icon } from './icons.js';
 import { buildNotifications, createNotificationController } from './notifications.js';
 import { createRealtimeClient } from './realtime.js';
 import { createSidepeekController } from './sidepeek.js';
@@ -105,7 +106,8 @@ document.addEventListener('focusout', () => {
 function toast(message, type = 'info') {
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
-  el.textContent = message;
+  const iconName = type === 'success' ? 'check' : type === 'error' ? 'alert' : 'info';
+  el.innerHTML = `${icon(iconName, 16)}<span>${escapeHtml(message)}</span>`;
   toastRoot.appendChild(el);
   setTimeout(() => {
     el.remove();
@@ -199,9 +201,15 @@ function renderShell() {
         <nav class="sidebar-nav">
           <button type="button" class="nav-item ${
             state.route === 'projects' || state.route === 'project-detail' ? 'active' : ''
-          }" data-nav="projects">Projeler</button>
-          <button type="button" class="nav-item ${state.route === 'agenda' ? 'active' : ''}" data-nav="agenda">Görev / Ajanda</button>
-          <button type="button" class="nav-item ${state.route === 'activity' ? 'active' : ''}" data-nav="activity">Aktivite &amp; Drive Kota</button>
+          }" data-nav="projects">${icon('folder', 16)}<span>Projeler</span></button>
+          <button type="button" class="nav-item ${state.route === 'agenda' ? 'active' : ''}" data-nav="agenda">${icon(
+            'calendar',
+            16
+          )}<span>Görev / Ajanda</span></button>
+          <button type="button" class="nav-item ${state.route === 'activity' ? 'active' : ''}" data-nav="activity">${icon(
+            'activity',
+            16
+          )}<span>Aktivite &amp; Drive Kota</span></button>
 
           <div class="sidebar-section-title">Ekip (${state.team.length})</div>
           <div style="padding:0 10px; display:flex; flex-direction:column; gap:6px;">
@@ -225,7 +233,10 @@ function renderShell() {
 
         ${
           deferredPwaPrompt
-            ? `<button type="button" class="pwa-install-btn" id="btn-pwa-install">⬇ Uygulamayı Kur (PWA)</button>`
+            ? `<button type="button" class="pwa-install-btn" id="btn-pwa-install">${icon(
+                'download',
+                14
+              )} Uygulamayı Kur (PWA)</button>`
             : ''
         }
 
@@ -251,7 +262,10 @@ function renderShell() {
             <strong>${escapeHtml(state.user.name)}</strong>
             <span>${escapeHtml(state.user.role)}</span>
           </div>
-          <button type="button" class="btn-icon-dark" id="btn-logout" title="Çıkış Yap">⏻</button>
+          <button type="button" class="btn-icon-dark" id="btn-logout" title="Çıkış Yap">${icon(
+            'logout',
+            15
+          )}</button>
         </div>
       </aside>
 
@@ -263,17 +277,18 @@ function renderShell() {
           </div>
           <div class="topbar-actions">
             <button type="button" class="cmdk-trigger" id="btn-open-cmdk" title="Hızlı Komut Paleti (Ctrl+K)">
+              ${icon('search', 14)}
               <span>Hızlı Ara…</span>
               <span class="kbd">Ctrl+K</span>
             </button>
             <button type="button" class="notif-btn" id="btn-open-notifs" title="Bildirim Merkezi">
-              🔔
+              ${icon('bell', 16)}
               ${unreadNotifCount > 0 ? `<span class="notif-badge">${unreadNotifCount}</span>` : ''}
             </button>
             <button type="button" class="theme-toggle-btn" id="btn-toggle-theme" title="${
               state.theme === 'dark' ? 'Aydınlık Tema' : 'Karanlık Tema'
             }">
-              ${state.theme === 'dark' ? '☀️' : '🌙'}
+              ${state.theme === 'dark' ? icon('sun', 16) : icon('moon', 16)}
             </button>
             <span class="badge ${state.sseStatus === 'connected' ? 'badge-green' : 'badge-amber'}">
               ${realtimeLabel}
@@ -282,6 +297,27 @@ function renderShell() {
         </header>
         <main class="page-content" id="page-content"></main>
       </div>
+
+      <nav class="mobile-bottom-nav" aria-label="Mobil Gezinme">
+        <button type="button" class="mobile-nav-btn ${
+          state.route === 'projects' || state.route === 'project-detail' ? 'active' : ''
+        }" data-nav="projects">
+          ${icon('folder', 18)}
+          <span>Projeler</span>
+        </button>
+        <button type="button" class="mobile-nav-btn ${state.route === 'agenda' ? 'active' : ''}" data-nav="agenda">
+          ${icon('calendar', 18)}
+          <span>Ajanda</span>
+        </button>
+        <button type="button" class="mobile-nav-btn ${state.route === 'activity' ? 'active' : ''}" data-nav="activity">
+          ${icon('activity', 18)}
+          <span>Aktivite</span>
+        </button>
+        <button type="button" class="mobile-nav-btn" id="btn-mobile-cmdk">
+          ${icon('search', 18)}
+          <span>Hızlı Ara</span>
+        </button>
+      </nav>
     </div>
   `;
 
@@ -292,6 +328,10 @@ function renderShell() {
   });
 
   appRoot.querySelector('#btn-open-cmdk')?.addEventListener('click', () => {
+    cmdk.open();
+  });
+
+  appRoot.querySelector('#btn-mobile-cmdk')?.addEventListener('click', () => {
     cmdk.open();
   });
 

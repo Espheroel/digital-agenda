@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { icon } from '../icons.js';
 import {
   PROJECT_STATUS_META,
   escapeHtml,
@@ -15,19 +16,31 @@ export function renderProjectsView(container, { state, actions, openModal, toast
   container.innerHTML = `
     <div class="stats-row">
       <div class="stat-card">
-        <div class="stat-label">Toplam Proje</div>
+        <div class="stat-card-top">
+          <div class="stat-label">Toplam Proje</div>
+          <span class="stat-icon">${icon('folder', 16)}</span>
+        </div>
         <div class="stat-value">${totalProjects}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Aktif Proje</div>
+        <div class="stat-card-top">
+          <div class="stat-label">Aktif Proje</div>
+          <span class="stat-icon stat-icon-green">${icon('sparkles', 16)}</span>
+        </div>
         <div class="stat-value">${activeCount}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Açık Görev</div>
+        <div class="stat-card-top">
+          <div class="stat-label">Açık Görev</div>
+          <span class="stat-icon stat-icon-amber">${icon('checkSquare', 16)}</span>
+        </div>
         <div class="stat-value">${openTasks}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Ortak Fikir</div>
+        <div class="stat-card-top">
+          <div class="stat-label">Ortak Fikir</div>
+          <span class="stat-icon stat-icon-violet">${icon('lightbulb', 16)}</span>
+        </div>
         <div class="stat-value">${totalIdeas}</div>
       </div>
     </div>
@@ -93,7 +106,7 @@ export function renderProjectsView(container, { state, actions, openModal, toast
                       <span>${p.ideaCount} fikir (${p.approvedIdeaCount} onaylı)</span>
                       <span>·</span>
                       <span>${p.openTaskCount} açık / ${p.doneTaskCount} bitti (%${pct})</span>
-                      <span style="margin-left:auto;">${escapeHtml(formatDateTime(p.updated_at || p.updatedAt))}</span>
+                      <span class="project-open-hint" style="margin-left:auto;">Aç ${icon('arrowRight', 13)}</span>
                     </div>
                   </article>
                 `;

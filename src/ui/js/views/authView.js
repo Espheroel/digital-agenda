@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { icon } from '../icons.js';
 import { escapeHtml } from '../utils.js';
 
 const DEMO_ACCOUNTS = [
@@ -76,7 +77,12 @@ export function renderAuthView(container, { onAuthenticated, seedDemoData = true
               </div>
               <div class="field">
                 <label for="auth-password">Şifre</label>
-                <input id="auth-password" class="input" type="password" required minlength="6" placeholder="••••••••" autocomplete="current-password" />
+                <div class="password-wrap">
+                  <input id="auth-password" class="input" type="password" required minlength="6" placeholder="••••••••" autocomplete="current-password" />
+                  <button type="button" class="password-toggle" id="btn-toggle-password" title="Şifreyi göster/gizle" aria-label="Şifreyi göster/gizle">
+                    ${icon('eye', 16)}
+                  </button>
+                </div>
               </div>
               <button type="submit" class="btn btn-primary btn-block">
                 ${mode === 'login' ? 'Giriş Yap' : 'Hesap Oluştur ve Başla'}
@@ -131,6 +137,16 @@ export function renderAuthView(container, { onAuthenticated, seedDemoData = true
         if (passInput) passInput.value = 'ekip1234';
       });
     });
+
+    const pwdToggle = container.querySelector('#btn-toggle-password');
+    const pwdInput = container.querySelector('#auth-password');
+    if (pwdToggle && pwdInput) {
+      pwdToggle.addEventListener('click', () => {
+        const showing = pwdInput.type === 'text';
+        pwdInput.type = showing ? 'password' : 'text';
+        pwdToggle.innerHTML = showing ? icon('eye', 16) : icon('eyeOff', 16);
+      });
+    }
 
     const form = container.querySelector('#auth-form');
     form.addEventListener('submit', async (evt) => {

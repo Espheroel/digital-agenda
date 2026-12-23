@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { icon } from '../icons.js';
 import { renderTextWithMentions } from '../notifications.js';
 import {
   IDEA_STATUS_META,
@@ -354,6 +355,7 @@ function renderDriveTab(state) {
       folderId
         ? `
           <div class="drive-dropzone" id="drive-dropzone" role="button" tabindex="0" aria-label="Dosyayı buraya sürükleyip bırakın veya tıklayın">
+            <div style="margin-bottom:8px; color:var(--primary);">${icon('upload', 26)}</div>
             <div class="drive-dropzone-title">Dosyayı buraya sürükleyip bırakın veya seçmek için tıklayın</div>
             <div class="drive-dropzone-sub">
               Otomatik <code>_v1</code> versiyonlama · <strong>Sınırsız boyut</strong> (3 MB parçalı Google Drive Resumable Upload)
@@ -600,13 +602,13 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
 
     <div class="tabs">
       <button type="button" class="tab-btn ${state.detailTab === 'ideas' ? 'active' : ''}" data-detail-tab="ideas">
-        Fikirler (${state.ideas.length})
+        ${icon('lightbulb', 15)} Fikirler (${state.ideas.length})
       </button>
       <button type="button" class="tab-btn ${state.detailTab === 'tasks' ? 'active' : ''}" data-detail-tab="tasks">
-        Görevler (${state.projectTasks.length})
+        ${icon('checkSquare', 15)} Görevler (${state.projectTasks.length})
       </button>
       <button type="button" class="tab-btn ${state.detailTab === 'drive' ? 'active' : ''}" data-detail-tab="drive">
-        Drive Dosyaları (${state.driveFiles.length})
+        ${icon('cloud', 15)} Drive Dosyaları (${state.driveFiles.length})
       </button>
     </div>
 
