@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.vercel/
+.env
+.env.local
+.env.*.local
+data/
+secrets/
+*token*.json
+*credentials*.json
+*client_secret*.json
+*.log
+*.db
+*.db-wal
+*.db-shm
+.DS_Store

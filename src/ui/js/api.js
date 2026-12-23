@@ -1,0 +1,152 @@
+export class ApiError extends Error {
+  constructor(
+    message,
+    {
+      status = 0,
+      code = 'API_ERROR',
+      retryable = false,
+      googleReason = null,
+      googleMessage = null,
+      oauthContext = null,
+      driveFlags = null,
+    } = {}
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.retryable = retryable;
+    this.googleReason = googleReason;
+    this.googleMessage = googleMessage;
+    this.oauthContext = oauthContext;
+    this.driveFlags = driveFlags;
+  }
+}
+
+async function request(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...options,
+  });
+
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
+
+  if (!res.ok) {
+    const err = data?.error || {};
+    throw new ApiError(err.message || `İstek başarısız (${res.status})`, {
+      status: res.status,
+      code: err.code || 'HTTP_ERROR',
+      retryable: Boolean(err.retryable),
+      googleReason: err.googleReason || null,
+      googleMessage: err.googleMessage || null,
+      oauthContext: err.oauthContext || null,
+      driveFlags: err.driveFlags || null,
+    });
+  }
+  return data;
+}
+
+function jsonOptions(method, body) {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  };
+}
+
+export const api = {
+  // Auth
+  me: () => request('/api/auth/me'),
+  login: (payload) => request('/api/auth/login', jsonOptions('POST', payload)),
+  register: (payload) => request('/api/auth/register', jsonOptions('POST', payload)),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  team: () => request('/api/team'),
+
+  // Projects
+  listProjects: ({ status = '', q = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (q) params.set('q', q);
+    const qs = params.toString();
+    return request(`/api/projects${qs ? `?${qs}` : ''}`);
+  },
+  getProject: (id) => request(`/api/projects/${encodeURIComponent(id)}`),
+  createProject: (payload) => request('/api/projects', jsonOptions('POST', payload)),
+  updateProject: (id, payload) =>
+    request(`/api/projects/${encodeURIComponent(id)}`, jsonOptions('PATCH', payload)),
+  deleteProject: (id) =>
+    request(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Ideas
+  listIdeas: (projectId, { status = '' } = {}) => {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    return request(`/api/projects/${encodeURIComponent(projectId)}/ideas${qs}`);
+  },
+  createIdea: (projectId, payload) =>
+    request(`/api/projects/${encodeURIComponent(projectId)}/ideas`, jsonOptions('POST', payload)),
+  updateIdea: (ideaId, payload) =>
+    request(`/api/ideas/${encodeURIComponent(ideaId)}`, jsonOptions('PATCH', payload)),
+  deleteIdea: (ideaId) =>
+    request(`/api/ideas/${encodeURIComponent(ideaId)}`, { method: 'DELETE' }),
+  addIdeaComment: (ideaId, body) =>
+    request(`/api/ideas/${encodeURIComponent(ideaId)}/comments`, jsonOptions('POST', { body })),
+
+  // Tasks & Agenda
+  listTasks: ({ projectId = '', status = '', assigneeId = '', q = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (projectId) params.set('projectId', projectId);
+    if (status) params.set('status', status);
+    if (assigneeId) params.set('assigneeId', assigneeId);
+    if (q) params.set('q', q);
+    const qs = params.toString();
+    return request(`/api/tasks${qs ? `?${qs}` : ''}`);
+  },
+  createTask: (projectId, payload) =>
+    request(`/api/projects/${encodeURIComponent(projectId)}/tasks`, jsonOptions('POST', payload)),
+  updateTask: (taskId, payload) =>
+    request(`/api/tasks/${encodeURIComponent(taskId)}`, jsonOptions('PATCH', payload)),
+  deleteTask: (taskId) =>
+    request(`/api/tasks/${encodeURIComponent(taskId)}`, { method: 'DELETE' }),
+
+  // Google Drive Backend Proxy (canonical endpoints)
+  driveStatus: () => request('/api/drive/status'),
+  listDriveFiles: (projectId, folderId, { refresh = false } = {}) => {
+    const params = new URLSearchParams({ projectId });
+    if (folderId) params.set('folderId', folderId);
+    if (refresh) params.set('refresh', '1');
+    return request(`/api/drive/files?${params.toString()}`);
+  },
+  uploadDriveFile: (formData) =>
+    request('/api/drive/upload', {
+      method: 'POST',
+      body: formData,
+    }),
+  patchDriveFile: (fileId, payloadOrFormData) => {
+    if (payloadOrFormData instanceof FormData) {
+      return request(`/api/drive/files/${encodeURIComponent(fileId)}`, {
+        method: 'PATCH',
+        body: payloadOrFormData,
+      });
+    }
+    return request(
+      `/api/drive/files/${encodeURIComponent(fileId)}`,
+      jsonOptions('PATCH', payloadOrFormData)
+    );
+  },
+  driveDownloadUrl: (projectId, folderId, fileId) => {
+    const params = new URLSearchParams({ projectId });
+    if (folderId) params.set('folderId', folderId);
+    return `/api/drive/files/${encodeURIComponent(fileId)}/download?${params.toString()}`;
+  },
+
+  // Activity Logs
+  listActivityLogs: ({ projectId = '', entityType = '', action = '', limit = 100 } = {}) => {
+    const params = new URLSearchParams();
+    if (projectId) params.set('projectId', projectId);
+    if (entityType) params.set('entityType', entityType);
+    if (action) params.set('action', action);
+    params.set('limit', String(limit));
+    return request(`/api/activity-logs?${params.toString()}`);
+  },
+};

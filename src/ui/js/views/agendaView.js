@@ -1,0 +1,295 @@
+import { api } from '../api.js';
+import {
+  TASK_PRIORITY_META,
+  TASK_STATUS_META,
+  escapeHtml,
+  formatDateOnly,
+  getDueClass,
+  renderBadge,
+  todayIsoDate,
+} from '../utils.js';
+
+function groupTasksByTimeline(tasks) {
+  const today = todayIsoDate();
+  const weekAheadDate = new Date();
+  weekAheadDate.setDate(weekAheadDate.getDate() + 7);
+  const weekAhead = `${weekAheadDate.getFullYear()}-${String(weekAheadDate.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(weekAheadDate.getDate()).padStart(2, '0')}`;
+
+  const groups = [
+    { key: 'overdue', title: 'Geciken Görevler', badge: 'badge-red', items: [] },
+    { key: 'today', title: 'Bugün Teslim', badge: 'badge-amber', items: [] },
+    { key: 'week', title: 'Bu Hafta (7 Gün)', badge: 'badge-blue', items: [] },
+    { key: 'upcoming', title: 'İlerleyen Tarihler', badge: 'badge-violet', items: [] },
+    { key: 'nodate', title: 'Teslim Tarihi Belirtilmemiş', badge: 'badge-slate', items: [] },
+    { key: 'done', title: 'Tamamlananlar', badge: 'badge-green', items: [] },
+  ];
+
+  const byKey = Object.fromEntries(groups.map((g) => [g.key, g]));
+  for (const t of tasks) {
+    const due = t.due_date || t.dueDate;
+    if (t.status === 'done') byKey.done.items.push(t);
+    else if (!due) byKey.nodate.items.push(t);
+    else if (due < today) byKey.overdue.items.push(t);
+    else if (due === today) byKey.today.items.push(t);
+    else if (due <= weekAhead) byKey.week.items.push(t);
+    else byKey.upcoming.items.push(t);
+  }
+  return groups.filter((g) => g.items.length > 0);
+}
+
+export function renderAgendaView(container, { state, actions, openModal, toast }) {
+  const groups = groupTasksByTimeline(state.agendaTasks);
+
+  container.innerHTML = `
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <select id="ag-project" class="select" style="width:190px;">
+          <option value="">Tüm Projeler</option>
+          ${state.projects
+            .map(
+              (p) =>
+                `<option value="${escapeHtml(p.id)}" ${
+                  state.agendaFilterProject === p.id ? 'selected' : ''
+                }>${escapeHtml(p.name)}</option>`
+            )
+            .join('')}
+        </select>
+        <select id="ag-assignee" class="select" style="width:170px;">
+          <option value="">Tüm Ekip Üyeleri</option>
+          ${state.team
+            .map(
+              (u) =>
+                `<option value="${escapeHtml(u.id)}" ${
+                  state.agendaFilterAssignee === u.id ? 'selected' : ''
+                }>${escapeHtml(u.name)}</option>`
+            )
+            .join('')}
+        </select>
+        <select id="ag-status" class="select" style="width:160px;">
+          <option value="">Tüm Durumlar</option>
+          ${Object.entries(TASK_STATUS_META)
+            .map(
+              ([k, m]) =>
+                `<option value="${k}" ${state.agendaFilterStatus === k ? 'selected' : ''}>${escapeHtml(
+                  m.label
+                )}</option>`
+            )
+            .join('')}
+        </select>
+      </div>
+      <button type="button" class="btn btn-primary" id="btn-agenda-new-task" ${
+        state.projects.length === 0 ? 'disabled' : ''
+      }>+ Ajanda Görevi</button>
+    </div>
+
+    ${
+      state.agendaLoading
+        ? `<div class="empty-state">Görevler yükleniyor…</div>`
+        : groups.length === 0
+          ? `<div class="empty-state">Filtrelere uygun görev bulunamadı.</div>`
+        : groups
+            .map(
+              (g) => `
+                <section class="agenda-group">
+                  <div class="agenda-group-head">
+                    <span>${escapeHtml(g.title)}</span>
+                    <span class="badge ${g.badge}">${g.items.length}</span>
+                  </div>
+                  <div class="agenda-list">
+                    ${g.items
+                      .map((t) => {
+                        const due = t.due_date || t.dueDate;
+                        const assignee = t.assignee || t.assigneeName || 'Atanmamış';
+                        return `
+                          <div class="agenda-row">
+                            <div class="agenda-row-main">
+                              <input type="checkbox" ${t.status === 'done' ? 'checked' : ''} data-toggle-task="${escapeHtml(
+                                t.id
+                              )}" style="width:16px; height:16px; cursor:pointer;" />
+                              <div style="min-width:0;">
+                                <strong style="${
+                                  t.status === 'done'
+                                    ? 'text-decoration:line-through; color:var(--text-subtle);'
+                                    : ''
+                                }">${escapeHtml(t.title)}</strong>
+                                <small>
+                                  <a href="#" data-jump-project="${escapeHtml(t.project_id || t.projectId)}">${escapeHtml(
+                                    t.project_name || t.projectName || 'Proje'
+                                  )}</a>
+                                  · ${escapeHtml(assignee)}
+                                </small>
+                              </div>
+                            </div>
+                            <div class="toolbar-group">
+                              ${renderBadge(TASK_PRIORITY_META, t.priority)}
+                              <span class="mono ${getDueClass(due, t.status)}" style="font-size:12px;">
+                                ${escapeHtml(formatDateOnly(due))}
+                              </span>
+                              <select class="select" style="width:140px; padding:4px 8px; font-size:12px;" data-agenda-status="${escapeHtml(
+                                t.id
+                              )}">
+                                ${Object.entries(TASK_STATUS_META)
+                                  .map(
+                                    ([k, m]) =>
+                                      `<option value="${k}" ${t.status === k ? 'selected' : ''}>${escapeHtml(
+                                        m.label
+                                      )}</option>`
+                                  )
+                                  .join('')}
+                              </select>
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>
+                </section>
+              `
+            )
+            .join('')
+    }
+  `;
+
+  container.querySelector('#ag-project').addEventListener('change', (e) => {
+    state.agendaFilterProject = e.target.value;
+    actions.loadAgenda();
+  });
+  container.querySelector('#ag-assignee').addEventListener('change', (e) => {
+    state.agendaFilterAssignee = e.target.value;
+    actions.loadAgenda();
+  });
+  container.querySelector('#ag-status').addEventListener('change', (e) => {
+    state.agendaFilterStatus = e.target.value;
+    actions.loadAgenda();
+  });
+
+  container.querySelectorAll('[data-jump-project]').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      actions.openProject(link.dataset.jumpProject, 'tasks');
+    });
+  });
+
+  container.querySelectorAll('[data-toggle-task]').forEach((chk) => {
+    chk.addEventListener('change', async () => {
+      try {
+        await api.updateTask(chk.dataset.toggleTask, {
+          status: chk.checked ? 'done' : 'todo',
+        });
+        actions.loadAgenda();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-agenda-status]').forEach((sel) => {
+    sel.addEventListener('change', async () => {
+      try {
+        await api.updateTask(sel.dataset.agendaStatus, { status: sel.value });
+        actions.loadAgenda();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
+
+  const newBtn = container.querySelector('#btn-agenda-new-task');
+  if (newBtn) {
+    newBtn.addEventListener('click', () => {
+      openModal({
+        title: 'Ajandaya Yeni Görev Ekle',
+        bodyHtml: `
+          <form id="modal-agenda-task">
+            <div class="field">
+              <label for="at-project">Proje *</label>
+              <select id="at-project" class="select" required>
+                ${state.projects
+                  .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`)
+                  .join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="at-title">Görev Başlığı *</label>
+              <input id="at-title" class="input" required placeholder="Örn: Haftalık ekip toplantısı gündemi" />
+            </div>
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="at-assignee">Sorumlu</label>
+                <select id="at-assignee" class="select">
+                  <option value="">Atanmamış</option>
+                  ${state.team
+                    .map(
+                      (u) =>
+                        `<option value="${escapeHtml(u.id)}" data-name="${escapeHtml(u.name)}">${escapeHtml(
+                          u.name
+                        )}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label for="at-due">Son Teslim Tarihi</label>
+                <input id="at-due" class="input" type="date" />
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="at-status">Durum</label>
+                <select id="at-status" class="select">
+                  ${Object.entries(TASK_STATUS_META)
+                    .map(([k, m]) => `<option value="${k}">${escapeHtml(m.label)}</option>`)
+                    .join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label for="at-priority">Öncelik</label>
+                <select id="at-priority" class="select">
+                  ${Object.entries(TASK_PRIORITY_META)
+                    .map(
+                      ([k, m]) =>
+                        `<option value="${k}" ${k === 'ORTA' ? 'selected' : ''}>${escapeHtml(m.label)}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+            </div>
+            <div class="modal-foot">
+              <button type="button" class="btn btn-secondary" data-modal-close>İptal</button>
+              <button type="submit" class="btn btn-primary">Kaydet</button>
+            </div>
+          </form>
+        `,
+        onBind(modalEl, close) {
+          const form = modalEl.querySelector('#modal-agenda-task');
+          form.addEventListener('submit', async (evt) => {
+            evt.preventDefault();
+            const btn = form.querySelector('button[type="submit"]');
+            btn.disabled = true;
+            try {
+              const assigneeSelect = form.querySelector('#at-assignee');
+              const selectedOpt = assigneeSelect.options[assigneeSelect.selectedIndex];
+              await api.createTask(form.querySelector('#at-project').value, {
+                title: form.querySelector('#at-title').value.trim(),
+                assigneeId: assigneeSelect.value || null,
+                assignee: selectedOpt?.dataset?.name || '',
+                dueDate: form.querySelector('#at-due').value || null,
+                status: form.querySelector('#at-status').value,
+                priority: form.querySelector('#at-priority').value,
+              });
+              close();
+              toast('Ajanda görevi eklendi.', 'success');
+              actions.loadAgenda();
+            } catch (err) {
+              btn.disabled = false;
+              toast(err.message, 'error');
+            }
+          });
+        },
+      });
+    });
+  }
+}

@@ -1,0 +1,539 @@
+import { api } from './api.js';
+import { createRealtimeClient } from './realtime.js';
+import { state } from './state.js';
+import { escapeHtml, getInitials } from './utils.js';
+import { renderActivityView } from './views/activityView.js';
+import { renderAgendaView } from './views/agendaView.js';
+import { renderAuthView } from './views/authView.js';
+import { renderProjectDetailView } from './views/projectDetailView.js';
+import { renderProjectsView } from './views/projectsView.js';
+
+const appRoot = document.getElementById('app');
+const toastRoot = document.getElementById('toast-container');
+const modalRoot = document.getElementById('modal-root');
+
+let deferredRenderPending = false;
+
+function hasActiveFormFocus() {
+  const active = document.activeElement;
+  if (!active) return false;
+  const tag = active.tagName;
+  if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return false;
+  return Boolean(appRoot.contains(active) || modalRoot.contains(active));
+}
+
+function safeRenderShell({ force = false } = {}) {
+  if (!force && hasActiveFormFocus()) {
+    deferredRenderPending = true;
+    return;
+  }
+  deferredRenderPending = false;
+  renderShell();
+}
+
+document.addEventListener('focusout', () => {
+  if (!deferredRenderPending) return;
+  setTimeout(() => {
+    if (deferredRenderPending && !hasActiveFormFocus() && state.user) {
+      deferredRenderPending = false;
+      renderShell();
+    }
+  }, 50);
+});
+
+function toast(message, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.textContent = message;
+  toastRoot.appendChild(el);
+  setTimeout(() => {
+    el.remove();
+  }, 4000);
+}
+
+function openModal({ title, bodyHtml, onBind }) {
+  const close = () => {
+    modalRoot.innerHTML = '';
+  };
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="active-modal-backdrop">
+      <div class="modal" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <h3>${escapeHtml(title)}</h3>
+          <button type="button" class="btn btn-ghost btn-sm" data-modal-close>✕</button>
+        </div>
+        <div>${bodyHtml}</div>
+      </div>
+    </div>
+  `;
+  modalRoot.querySelectorAll('[data-modal-close]').forEach((el) => {
+    el.addEventListener('click', close);
+  });
+  const backdrop = modalRoot.querySelector('#active-modal-backdrop');
+  backdrop.addEventListener('click', (evt) => {
+    if (evt.target === backdrop) close();
+  });
+  onBind?.(modalRoot.querySelector('.modal'), close);
+}
+
+function pageHeaderMeta() {
+  if (state.route === 'projects') {
+    return {
+      title: 'Projeler',
+      subtitle: 'Ekip projelerini yönetin, Drive klasör ID’lerini bağlayın ve ilerlemeyi takip edin.',
+    };
+  }
+  if (state.route === 'project-detail') {
+    return {
+      title: state.currentProject?.name || 'Proje Detayı',
+      subtitle: 'Fikirler, Görevler, Drive Dosyaları ve Son İşlemler (activity_logs).',
+    };
+  }
+  if (state.route === 'agenda') {
+    return {
+      title: 'Görev & Ajanda',
+      subtitle: 'Tüm projelerdeki teslim tarihleri ve ekip sorumlulukları.',
+    };
+  }
+  return {
+    title: 'Aktivite Kayıtları & Drive Kota',
+    subtitle: 'activity_logs denetim günlüğü ve backend Drive servis telemetrisi.',
+  };
+}
+
+function renderShell() {
+  const meta = pageHeaderMeta();
+  const sseDot =
+    state.sseStatus === 'connected'
+      ? 'dot-green'
+      : state.sseStatus === 'reconnecting'
+        ? 'dot-amber'
+        : 'dot-red';
+  const sseText =
+    state.sseStatus === 'connected'
+      ? 'Canlı bağlı'
+      : state.sseStatus === 'reconnecting'
+        ? 'Polling fallback aktif'
+        : 'Çevrimdışı';
+
+  const driveModeText = state.driveStatus
+    ? state.driveStatus.mode === 'live'
+      ? 'Drive v3 (Canlı)'
+      : state.driveStatus.mode === 'mock_fallback'
+        ? 'Drive (Mock Fallback)'
+        : 'Drive (Mock)'
+    : 'Drive yükleniyor…';
+
+  appRoot.innerHTML = `
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="sidebar-brand">
+          <div class="brand-mark">DA</div>
+          <span>Dijital Ajanda</span>
+        </div>
+
+        <nav class="sidebar-nav">
+          <button type="button" class="nav-item ${
+            state.route === 'projects' || state.route === 'project-detail' ? 'active' : ''
+          }" data-nav="projects">Projeler</button>
+          <button type="button" class="nav-item ${state.route === 'agenda' ? 'active' : ''}" data-nav="agenda">Görev / Ajanda</button>
+          <button type="button" class="nav-item ${state.route === 'activity' ? 'active' : ''}" data-nav="activity">Aktivite &amp; Drive Kota</button>
+
+          <div class="sidebar-section-title">Ekip (${state.team.length})</div>
+          <div style="padding:0 10px; display:flex; flex-direction:column; gap:6px;">
+            ${state.team
+              .slice(0, 8)
+              .map(
+                (member) => `
+                  <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:#cbd5e1;">
+                    <span class="avatar avatar-sm" style="background:${escapeHtml(
+                      member.avatarColor
+                    )}">${escapeHtml(getInitials(member.name))}</span>
+                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(
+                      member.name
+                    )}</span>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        </nav>
+
+        <div class="sidebar-status">
+          <div class="status-row">
+            <span><span class="dot ${sseDot}"></span>${sseText}</span>
+          </div>
+          <div class="status-row">
+            <span style="color:#cbd5e1;">${escapeHtml(driveModeText)}</span>
+            ${
+              state.driveStatus
+                ? `<span class="mono" style="color:#94a3b8;">${state.driveStatus.quota.usedInLastMinute}/${state.driveStatus.quota.limitPerMinute}</span>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="sidebar-user">
+          <span class="avatar" style="background:${escapeHtml(state.user.avatarColor)}">${escapeHtml(
+            getInitials(state.user.name)
+          )}</span>
+          <div class="sidebar-user-meta">
+            <strong>${escapeHtml(state.user.name)}</strong>
+            <span>${escapeHtml(state.user.role)}</span>
+          </div>
+          <button type="button" class="btn-icon-dark" id="btn-logout" title="Çıkış Yap">⏻</button>
+        </div>
+      </aside>
+
+      <div class="main-area">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1>${escapeHtml(meta.title)}</h1>
+            <p>${escapeHtml(meta.subtitle)}</p>
+          </div>
+          <div class="topbar-actions">
+            <span class="badge ${state.sseStatus === 'connected' ? 'badge-green' : 'badge-amber'}">
+              ${sseText}
+            </span>
+          </div>
+        </header>
+        <main class="page-content" id="page-content"></main>
+      </div>
+    </div>
+  `;
+
+  appRoot.querySelectorAll('[data-nav]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      actions.navigate(btn.dataset.nav);
+    });
+  });
+
+  appRoot.querySelector('#btn-logout').addEventListener('click', async () => {
+    realtime.disconnect();
+    await api.logout().catch(() => {});
+    state.user = null;
+    state.currentProject = null;
+    state.selectedProjectId = null;
+    renderAuth();
+  });
+
+  const content = appRoot.querySelector('#page-content');
+  const viewCtx = { state, actions, openModal, toast };
+  if (state.route === 'projects') renderProjectsView(content, viewCtx);
+  else if (state.route === 'project-detail') renderProjectDetailView(content, viewCtx);
+  else if (state.route === 'agenda') renderAgendaView(content, viewCtx);
+  else renderActivityView(content, viewCtx);
+}
+
+const realtime = createRealtimeClient({
+  onStatusChange(status) {
+    state.sseStatus = status;
+    if (state.user) safeRenderShell();
+  },
+  onPollFallback() {
+    if (!state.user) return;
+    if (state.route === 'project-detail' && state.selectedProjectId) {
+      actions.loadIdeas(state.selectedProjectId, { silent: true });
+      actions.loadProjectTasks(state.selectedProjectId, { silent: true });
+      actions.loadProjectLogs(state.selectedProjectId, { silent: true });
+    } else if (state.route === 'projects') {
+      actions.loadProjects({ silent: true });
+    } else if (state.route === 'agenda') {
+      actions.loadAgenda({ silent: true });
+    } else if (state.route === 'activity') {
+      actions.loadWorkspaceLogs({ silent: true });
+    }
+  },
+  onEvent(eventName, payload) {
+    if (!state.user || eventName === 'connected') return;
+
+    if (eventName.startsWith('project:')) {
+      actions.loadProjects({ silent: true });
+      if (state.route === 'project-detail' && payload.projectId === state.selectedProjectId) {
+        if (eventName === 'project:deleted') {
+          toast('Açık proje başka bir ekip üyesi tarafından silindi.', 'info');
+          actions.navigate('projects');
+        } else {
+          api.getProject(state.selectedProjectId).then((res) => {
+            state.currentProject = res.project;
+            safeRenderShell();
+          }).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    if (eventName.startsWith('idea:')) {
+      if (state.route === 'project-detail' && payload.projectId === state.selectedProjectId) {
+        actions.loadIdeas(state.selectedProjectId, { silent: true });
+        actions.loadProjectLogs(state.selectedProjectId, { silent: true });
+      }
+      if (eventName === 'idea:created') {
+        toast(`Yeni fikir eklendi: "${payload.idea?.title || ''}"`, 'info');
+      }
+      return;
+    }
+
+    if (eventName.startsWith('task:')) {
+      if (state.route === 'project-detail' && payload.projectId === state.selectedProjectId) {
+        actions.loadProjectTasks(state.selectedProjectId, { silent: true });
+        actions.loadProjectLogs(state.selectedProjectId, { silent: true });
+      }
+      if (state.route === 'agenda') {
+        actions.loadAgenda({ silent: true });
+      }
+      actions.loadProjects({ silent: true });
+      return;
+    }
+
+    if (eventName.startsWith('drive:')) {
+      actions.refreshDriveStatus();
+      if (state.route === 'project-detail' && payload.projectId === state.selectedProjectId) {
+        actions.loadDriveFiles(state.selectedProjectId, { refresh: true, silent: true });
+        actions.loadProjectLogs(state.selectedProjectId, { silent: true });
+      }
+      return;
+    }
+
+    if (eventName === 'activity:logged') {
+      if (state.route === 'activity') {
+        actions.loadWorkspaceLogs({ silent: true });
+      } else if (
+        state.route === 'project-detail' &&
+        payload.projectId === state.selectedProjectId
+      ) {
+        actions.loadProjectLogs(state.selectedProjectId, { silent: true });
+      }
+    }
+  },
+});
+
+const actions = {
+  async refreshDriveStatus() {
+    try {
+      const { status } = await api.driveStatus();
+      state.driveStatus = status;
+      state.driveMode = status.mode;
+      state.driveWarning = status.warning || null;
+      if (state.user) safeRenderShell();
+    } catch {
+      // ignore transient status poll error
+    }
+  },
+
+  async loadTeam() {
+    const { team } = await api.team();
+    state.team = team;
+  },
+
+  async loadProjects({ silent = false } = {}) {
+    if (!silent) {
+      state.projectsLoading = true;
+      safeRenderShell({ force: true });
+    }
+    try {
+      const { projects } = await api.listProjects({
+        status: state.projectFilterStatus,
+        q: state.projectFilterQuery,
+      });
+      state.projects = projects;
+    } catch (err) {
+      if (!silent) toast(err.message, 'error');
+    } finally {
+      state.projectsLoading = false;
+      if (!silent || state.route === 'projects') safeRenderShell({ force: !silent });
+    }
+  },
+
+  async loadIdeas(projectId, { silent = false } = {}) {
+    try {
+      const { ideas } = await api.listIdeas(projectId, { status: state.ideaFilterStatus });
+      state.ideas = ideas;
+      if (state.route === 'project-detail' && state.selectedProjectId === projectId) {
+        safeRenderShell({ force: !silent });
+      }
+    } catch (err) {
+      if (!silent) toast(err.message, 'error');
+    }
+  },
+
+  async loadProjectTasks(projectId, { silent = false } = {}) {
+    try {
+      const { tasks } = await api.listTasks({ projectId });
+      state.projectTasks = tasks;
+      if (state.route === 'project-detail' && state.selectedProjectId === projectId) {
+        safeRenderShell({ force: !silent });
+      }
+    } catch (err) {
+      if (!silent) toast(err.message, 'error');
+    }
+  },
+
+  async loadDriveFiles(projectId, { refresh = false, silent = false } = {}) {
+    const project = state.currentProject?.id === projectId ? state.currentProject : null;
+    const folderId = project?.drive_folder_id || project?.driveFolderId || '';
+    if (!silent) {
+      state.driveLoading = true;
+      state.driveError = null;
+      renderShell();
+    }
+    try {
+      const res = await api.listDriveFiles(projectId, folderId, { refresh });
+      state.driveFiles = res.files || [];
+      state.driveFolderConfigured = res.folderConfigured !== false;
+      state.driveMode = res.mode || state.driveMode;
+      state.driveWarning = res.warning || null;
+      state.driveError = null;
+    } catch (err) {
+      state.driveFiles = [];
+      state.driveError = {
+        code: err.code,
+        message: err.message,
+        googleReason: err.googleReason || null,
+        oauthContext: err.oauthContext || null,
+        driveFlags: err.driveFlags || null,
+      };
+      if (!silent) toast(err.message, 'error');
+    } finally {
+      state.driveLoading = false;
+      if (state.route === 'project-detail' && state.selectedProjectId === projectId) {
+        safeRenderShell({ force: !silent });
+      }
+    }
+  },
+
+  async loadProjectLogs(projectId, { silent = false } = {}) {
+    try {
+      const { logs } = await api.listActivityLogs({ projectId, limit: 80 });
+      state.projectLogs = logs;
+      if (state.route === 'project-detail' && state.selectedProjectId === projectId) {
+        safeRenderShell({ force: !silent });
+      }
+    } catch (err) {
+      if (!silent) toast(err.message, 'error');
+    }
+  },
+
+  async loadProjectDetail(projectId, { refreshDrive = false } = {}) {
+    try {
+      const { project } = await api.getProject(projectId);
+      state.currentProject = project;
+      state.selectedProjectId = projectId;
+      state.route = 'project-detail';
+      renderShell();
+      await Promise.all([
+        actions.loadIdeas(projectId, { silent: true }),
+        actions.loadProjectTasks(projectId, { silent: true }),
+        actions.loadProjectLogs(projectId, { silent: true }),
+        actions.loadDriveFiles(projectId, { refresh: refreshDrive, silent: true }),
+      ]);
+      safeRenderShell();
+    } catch (err) {
+      toast(err.message, 'error');
+      actions.navigate('projects');
+    }
+  },
+
+  async openProject(projectId, initialTab = 'ideas') {
+    state.detailTab = initialTab;
+    state.ideaFilterStatus = '';
+    await actions.loadProjectDetail(projectId);
+  },
+
+  switchDetailTab(tab) {
+    state.detailTab = tab;
+    renderShell();
+    if (tab === 'drive' && state.selectedProjectId) {
+      actions.loadDriveFiles(state.selectedProjectId, { silent: true });
+    }
+  },
+
+  async loadAgenda({ silent = false } = {}) {
+    if (!silent) {
+      state.agendaLoading = true;
+      safeRenderShell({ force: true });
+    }
+    try {
+      const { tasks } = await api.listTasks({
+        projectId: state.agendaFilterProject,
+        assigneeId: state.agendaFilterAssignee,
+        status: state.agendaFilterStatus,
+      });
+      state.agendaTasks = tasks;
+    } catch (err) {
+      if (!silent) toast(err.message, 'error');
+    } finally {
+      state.agendaLoading = false;
+      if (state.route === 'agenda') safeRenderShell({ force: !silent });
+    }
+  },
+
+  async loadWorkspaceLogs({ silent = false } = {}) {
+    try {
+      const { logs } = await api.listActivityLogs({
+        projectId: state.logFilterProject,
+        entityType: state.logFilterEntity,
+        limit: 120,
+      });
+      state.workspaceLogs = logs;
+      if (state.route === 'activity') safeRenderShell({ force: !silent });
+    } catch (err) {
+      if (!silent) toast(err.message, 'error');
+    }
+  },
+
+  async navigate(route) {
+    state.route = route;
+    renderShell();
+    if (route === 'projects') {
+      await actions.loadProjects();
+    } else if (route === 'agenda') {
+      await actions.loadProjects({ silent: true });
+      await actions.loadAgenda();
+    } else if (route === 'activity') {
+      await actions.refreshDriveStatus();
+      await actions.loadProjects({ silent: true });
+      await actions.loadWorkspaceLogs();
+    }
+  },
+};
+
+function renderAuth() {
+  renderAuthView(appRoot, {
+    seedDemoData: state.config?.seedDemoData !== false,
+    async onAuthenticated(user, publicConfig) {
+      state.user = user;
+      state.config = publicConfig || state.config;
+      await bootstrapWorkspace();
+    },
+  });
+}
+
+async function bootstrapWorkspace() {
+  await Promise.all([
+    actions.loadTeam(),
+    actions.refreshDriveStatus(),
+    actions.loadProjects({ silent: true }),
+  ]);
+  realtime.connect();
+  state.route = 'projects';
+  renderShell();
+}
+
+async function boot() {
+  try {
+    const res = await api.me();
+    state.user = res.user;
+    state.config = res.config;
+    await bootstrapWorkspace();
+  } catch (err) {
+    if (err.status === 401) {
+      renderAuth();
+    } else {
+      renderAuth();
+      toast('Sunucu bağlantısı kontrol edilemedi.', 'error');
+    }
+  }
+}
+
+boot();
