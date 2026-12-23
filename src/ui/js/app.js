@@ -71,6 +71,44 @@ function toggleTheme() {
 initTheme();
 
 let deferredRenderPending = false;
+let shouldAnimateNextRender = true;
+
+function hasChanged(prev, next) {
+  try {
+    return JSON.stringify(prev) !== JSON.stringify(next);
+  } catch {
+    return true;
+  }
+}
+
+function updateRealtimeIndicators() {
+  const dotEl = appRoot.querySelector('#sidebar-rt-dot');
+  const sideTextEl = appRoot.querySelector('#sidebar-rt-text');
+  const topBadgeEl = appRoot.querySelector('#topbar-rt-badge');
+  if (!dotEl && !topBadgeEl) return;
+
+  const dotClass =
+    state.sseStatus === 'connected'
+      ? 'dot-green'
+      : state.sseStatus === 'reconnecting'
+        ? 'dot-amber'
+        : 'dot-red';
+  const label =
+    state.sseStatus === 'connected'
+      ? state.config?.dbProvider === 'supabase'
+        ? 'Realtime (WS)'
+        : 'Canlı bağlı'
+      : state.sseStatus === 'reconnecting'
+        ? 'Polling fallback'
+        : 'Çevrimdışı';
+
+  if (dotEl) dotEl.className = `dot ${dotClass}`;
+  if (sideTextEl) sideTextEl.textContent = label;
+  if (topBadgeEl) {
+    topBadgeEl.className = `badge ${state.sseStatus === 'connected' ? 'badge-green' : 'badge-amber'}`;
+    topBadgeEl.textContent = label;
+  }
+}
 
 function hasActiveFormFocus() {
   const active = document.activeElement;
@@ -85,12 +123,13 @@ function hasActiveFormFocus() {
   );
 }
 
-function safeRenderShell({ force = false } = {}) {
+function safeRenderShell({ force = false, animate = false } = {}) {
   if (!force && hasActiveFormFocus()) {
     deferredRenderPending = true;
     return;
   }
   deferredRenderPending = false;
+  shouldAnimateNextRender = animate;
   renderShell();
 }
 
@@ -253,7 +292,7 @@ function renderShell() {
 
         <div class="sidebar-status">
           <div class="status-row">
-            <span><span class="dot ${sseDot}"></span>${realtimeLabel}</span>
+            <span><span id="sidebar-rt-dot" class="dot ${sseDot}"></span><span id="sidebar-rt-text">${realtimeLabel}</span></span>
           </div>
           <div class="status-row">
             <span style="color:#cbd5e1;">${escapeHtml(driveModeText)}</span>
@@ -301,12 +340,12 @@ function renderShell() {
             }">
               ${state.theme === 'dark' ? icon('sun', 16) : icon('moon', 16)}
             </button>
-            <span class="badge ${state.sseStatus === 'connected' ? 'badge-green' : 'badge-amber'}">
+            <span id="topbar-rt-badge" class="badge ${state.sseStatus === 'connected' ? 'badge-green' : 'badge-amber'}">
               ${realtimeLabel}
             </span>
           </div>
         </header>
-        <main class="page-content" id="page-content"></main>
+        <main class="page-content ${shouldAnimateNextRender ? 'animate-enter' : ''}" id="page-content"></main>
       </div>
 
       <nav class="mobile-bottom-nav" aria-label="Mobil Gezinme">
@@ -375,6 +414,7 @@ function renderShell() {
   });
 
   const content = appRoot.querySelector('#page-content');
+  shouldAnimateNextRender = false;
   const viewCtx = { state, actions, openModal, sidepeek, toast };
   if (state.route === 'projects') renderProjectsView(content, viewCtx);
   else if (state.route === 'project-detail') renderProjectDetailView(content, viewCtx);
@@ -386,7 +426,7 @@ function renderShell() {
 const realtime = createRealtimeClient({
   onStatusChange(status) {
     state.sseStatus = status;
-    if (state.user) safeRenderShell();
+    if (state.user) updateRealtimeIndicators();
   },
   onPollFallback() {
     if (!state.user) return;
@@ -482,10 +522,11 @@ const actions = {
   async refreshDriveStatus() {
     try {
       const { status } = await api.driveStatus();
+      const changed = hasChanged(state.driveStatus, status);
       state.driveStatus = status;
       state.driveMode = status.mode;
       state.driveWarning = status.warning || null;
-      if (state.user) safeRenderShell();
+      if (state.user && changed && state.route === 'activity') safeRenderShell();
     } catch {
       // ignore transient status poll error
     }
@@ -501,25 +542,28 @@ const actions = {
       state.projectsLoading = true;
       safeRenderShell({ force: true });
     }
+    let changed = true;
     try {
       const { projects } = await api.listProjects({
         status: state.projectFilterStatus,
         q: state.projectFilterQuery,
       });
+      changed = hasChanged(state.projects, projects);
       state.projects = projects;
     } catch (err) {
       if (!silent) toast(err.message, 'error');
     } finally {
       state.projectsLoading = false;
-      if (!silent || state.route === 'projects') safeRenderShell({ force: !silent });
+      if (!silent || (state.route === 'projects' && changed)) safeRenderShell({ force: !silent });
     }
   },
 
   async loadIdeas(projectId, { silent = false } = {}) {
     try {
       const { ideas } = await api.listIdeas(projectId, { status: state.ideaFilterStatus });
+      const changed = hasChanged(state.ideas, ideas);
       state.ideas = ideas;
-      if (state.route === 'project-detail' && state.selectedProjectId === projectId) {
+      if (state.route === 'project-detail' && state.selectedProjectId === projectId && (!silent || changed)) {
         safeRenderShell({ force: !silent });
       }
     } catch (err) {
@@ -530,8 +574,9 @@ const actions = {
   async loadProjectTasks(projectId, { silent = false } = {}) {
     try {
       const { tasks } = await api.listTasks({ projectId });
+      const changed = hasChanged(state.projectTasks, tasks);
       state.projectTasks = tasks;
-      if (state.route === 'project-detail' && state.selectedProjectId === projectId) {
+      if (state.route === 'project-detail' && state.selectedProjectId === projectId && (!silent || changed)) {
         safeRenderShell({ force: !silent });
       }
     } catch (err) {
@@ -575,8 +620,9 @@ const actions = {
   async loadProjectLogs(projectId, { silent = false } = {}) {
     try {
       const { logs } = await api.listActivityLogs({ projectId, limit: 80 });
+      const changed = hasChanged(state.projectLogs, logs);
       state.projectLogs = logs;
-      if (state.route === 'project-detail' && state.selectedProjectId === projectId) {
+      if (state.route === 'project-detail' && state.selectedProjectId === projectId && (!silent || changed)) {
         safeRenderShell({ force: !silent });
       }
     } catch (err) {
@@ -612,6 +658,7 @@ const actions = {
 
   switchDetailTab(tab) {
     state.detailTab = tab;
+    shouldAnimateNextRender = true;
     renderShell();
     if (tab === 'drive' && state.selectedProjectId) {
       actions.loadDriveFiles(state.selectedProjectId, { silent: true });
@@ -623,18 +670,20 @@ const actions = {
       state.agendaLoading = true;
       safeRenderShell({ force: true });
     }
+    let changed = true;
     try {
       const { tasks } = await api.listTasks({
         projectId: state.agendaFilterProject,
         assigneeId: state.agendaFilterAssignee,
         status: state.agendaFilterStatus,
       });
+      changed = hasChanged(state.agendaTasks, tasks);
       state.agendaTasks = tasks;
     } catch (err) {
       if (!silent) toast(err.message, 'error');
     } finally {
       state.agendaLoading = false;
-      if (state.route === 'agenda') safeRenderShell({ force: !silent });
+      if (state.route === 'agenda' && (!silent || changed)) safeRenderShell({ force: !silent });
     }
   },
 
@@ -643,17 +692,19 @@ const actions = {
       state.stickyNotesLoading = true;
       safeRenderShell({ force: true });
     }
+    let changed = true;
     try {
       const { notes } = await api.listStickyNotes({
         color: state.stickyFilterColor,
         q: state.stickyFilterQuery,
       });
+      changed = hasChanged(state.stickyNotes, notes);
       state.stickyNotes = notes;
     } catch (err) {
       if (!silent) toast(err.message, 'error');
     } finally {
       state.stickyNotesLoading = false;
-      if (state.route === 'notes') safeRenderShell({ force: !silent });
+      if (state.route === 'notes' && (!silent || changed)) safeRenderShell({ force: !silent });
     }
   },
 
@@ -664,8 +715,9 @@ const actions = {
         entityType: state.logFilterEntity,
         limit: 120,
       });
+      const changed = hasChanged(state.workspaceLogs, logs);
       state.workspaceLogs = logs;
-      if (state.route === 'activity') safeRenderShell({ force: !silent });
+      if (state.route === 'activity' && (!silent || changed)) safeRenderShell({ force: !silent });
     } catch (err) {
       if (!silent) toast(err.message, 'error');
     }
@@ -673,6 +725,7 @@ const actions = {
 
   async navigate(route) {
     state.route = route;
+    shouldAnimateNextRender = true;
     renderShell();
     if (route === 'projects') {
       await actions.loadProjects();

@@ -35,11 +35,14 @@ export function createRealtimeClient({
   let currentStatus = 'disconnected';
   let activeConfig = null;
   let closedByUser = false;
+  let reconnectAttempts = 0;
 
   function setStatus(status) {
+    if (status === currentStatus) return;
     currentStatus = status;
     onStatusChange?.(status);
     if (status === 'connected') {
+      reconnectAttempts = 0;
       stopPolling();
     } else if (status === 'reconnecting') {
       startPolling();
@@ -174,11 +177,13 @@ export function createRealtimeClient({
       }
       if (!closedByUser) {
         setStatus('reconnecting');
+        const delayMs = Math.min(30_000, 5000 * Math.pow(2, reconnectAttempts));
+        reconnectAttempts = Math.min(reconnectAttempts + 1, 4);
         wsReconnectTimer = setTimeout(() => {
           if (!closedByUser && activeConfig) {
             connectSupabaseWebSocket(activeConfig);
           }
-        }, 4000);
+        }, delayMs);
       }
     };
   }
