@@ -91,6 +91,10 @@ export const api = {
     request(`/api/ideas/${encodeURIComponent(ideaId)}`, { method: 'DELETE' }),
   addIdeaComment: (ideaId, body) =>
     request(`/api/ideas/${encodeURIComponent(ideaId)}/comments`, jsonOptions('POST', { body })),
+  toggleIdeaVote: (ideaId) =>
+    request(`/api/ideas/${encodeURIComponent(ideaId)}/vote`, { method: 'POST' }),
+  convertIdeaToTask: (ideaId, payload = {}) =>
+    request(`/api/ideas/${encodeURIComponent(ideaId)}/convert-to-task`, jsonOptions('POST', payload)),
 
   // Tasks & Agenda
   listTasks: ({ projectId = '', status = '', assigneeId = '', q = '' } = {}) => {
@@ -108,6 +112,12 @@ export const api = {
     request(`/api/tasks/${encodeURIComponent(taskId)}`, jsonOptions('PATCH', payload)),
   deleteTask: (taskId) =>
     request(`/api/tasks/${encodeURIComponent(taskId)}`, { method: 'DELETE' }),
+  addSubtask: (taskId, title) =>
+    request(`/api/tasks/${encodeURIComponent(taskId)}/subtasks`, jsonOptions('POST', { title })),
+  updateSubtask: (subtaskId, payload) =>
+    request(`/api/subtasks/${encodeURIComponent(subtaskId)}`, jsonOptions('PATCH', payload)),
+  deleteSubtask: (subtaskId) =>
+    request(`/api/subtasks/${encodeURIComponent(subtaskId)}`, { method: 'DELETE' }),
 
   // Google Drive Backend Proxy (canonical endpoints)
   driveStatus: () => request('/api/drive/status'),

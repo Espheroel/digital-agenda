@@ -40,9 +40,115 @@ function groupTasksByTimeline(tasks) {
   return groups.filter((g) => g.items.length > 0);
 }
 
+function buildCalendarCells(yearMonth) {
+  const [yStr, mStr] = yearMonth.split('-');
+  const year = Number(yStr);
+  const monthIdx = Number(mStr) - 1;
+  const firstDay = new Date(year, monthIdx, 1);
+  // Monday = 0 ... Sunday = 6
+  const startOffset = (firstDay.getDay() + 6) % 7;
+  const startDate = new Date(year, monthIdx, 1 - startOffset);
+
+  const cells = [];
+  for (let i = 0; i < 42; i += 1) {
+    const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
+    cells.push({
+      iso,
+      day: d.getDate(),
+      inMonth: d.getMonth() === monthIdx,
+    });
+  }
+  const monthTitle = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' }).format(
+    firstDay
+  );
+  return { cells, monthTitle };
+}
+
+function shiftYearMonth(yearMonth, delta) {
+  const [y, m] = yearMonth.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function renderCalendarView(tasks, yearMonth, today) {
+  const { cells, monthTitle } = buildCalendarCells(yearMonth);
+  const byDate = new Map();
+  let undatedCount = 0;
+  for (const t of tasks) {
+    const due = t.due_date || t.dueDate;
+    if (!due) {
+      undatedCount += 1;
+      continue;
+    }
+    if (!byDate.has(due)) byDate.set(due, []);
+    byDate.get(due).push(t);
+  }
+  const weekdays = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+
+  return `
+    <div class="calendar-card">
+      <div class="calendar-header">
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-secondary btn-sm" id="cal-prev">←</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="cal-today">Bugün</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="cal-next">→</button>
+        </div>
+        <h3>${escapeHtml(monthTitle)}</h3>
+        <span style="font-size:12px; color:var(--text-subtle);">
+          ${undatedCount > 0 ? `${undatedCount} tarihsiz görev` : 'Tüm görevler tarihli'}
+        </span>
+      </div>
+      <div class="calendar-weekdays">
+        ${weekdays.map((w) => `<div class="calendar-weekday">${w}</div>`).join('')}
+      </div>
+      <div class="calendar-grid">
+        ${cells
+          .map((cell) => {
+            const dayTasks = byDate.get(cell.iso) || [];
+            return `
+              <div class="calendar-day ${cell.inMonth ? '' : 'is-other-month'} ${
+                cell.iso === today ? 'is-today' : ''
+              }">
+                <span class="calendar-day-num">${cell.day}</span>
+                ${dayTasks
+                  .slice(0, 4)
+                  .map(
+                    (t) => `
+                      <button type="button" class="calendar-chip prio-${escapeHtml(
+                        t.priority || 'ORTA'
+                      )} ${t.status === 'done' ? 'is-done' : ''}" data-open-task="${escapeHtml(
+                        t.id
+                      )}" title="${escapeHtml(t.title)}">
+                        ${escapeHtml(t.title)}
+                      </button>
+                    `
+                  )
+                  .join('')}
+                ${
+                  dayTasks.length > 4
+                    ? `<span style="font-size:10px; color:var(--text-subtle);">+${
+                        dayTasks.length - 4
+                      } daha</span>`
+                    : ''
+                }
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
 export function renderAgendaView(container, { state, actions, openModal, sidepeek, toast }) {
   const allTasks = state.agendaTasks || [];
   const today = todayIsoDate();
+  if (!state.agendaCalendarMonth) {
+    state.agendaCalendarMonth = today.slice(0, 7);
+  }
   const myId = state.user?.id || '';
   const myName = String(state.user?.name || '').toLowerCase();
 
@@ -122,9 +228,19 @@ export function renderAgendaView(container, { state, actions, openModal, sidepee
             .join('')}
         </select>
       </div>
-      <button type="button" class="btn btn-primary" id="btn-agenda-new-task" ${
-        state.projects.length === 0 ? 'disabled' : ''
-      }>+ Ajanda Görevi</button>
+      <div class="toolbar-group">
+        <div class="view-switch" role="tablist" aria-label="Ajanda Görünümü">
+          <button type="button" class="view-switch-btn ${
+            state.agendaViewMode !== 'calendar' ? 'active' : ''
+          }" data-agenda-view="list">Liste</button>
+          <button type="button" class="view-switch-btn ${
+            state.agendaViewMode === 'calendar' ? 'active' : ''
+          }" data-agenda-view="calendar">Takvim</button>
+        </div>
+        <button type="button" class="btn btn-primary" id="btn-agenda-new-task" ${
+          state.projects.length === 0 ? 'disabled' : ''
+        }>+ Ajanda Görevi</button>
+      </div>
     </div>
 
     ${
@@ -137,6 +253,8 @@ export function renderAgendaView(container, { state, actions, openModal, sidepee
             <div class="skeleton skeleton-row"></div>
           </div>
         `
+        : state.agendaViewMode === 'calendar'
+          ? renderCalendarView(visibleTasks, state.agendaCalendarMonth, today)
         : groups.length === 0
           ? `<div class="empty-state">Filtrelere uygun görev bulunamadı.</div>`
         : groups
@@ -207,6 +325,26 @@ export function renderAgendaView(container, { state, actions, openModal, sidepee
       state.agendaFocusMode = btn.dataset.focusMode;
       renderAgendaView(container, { state, actions, openModal, sidepeek, toast });
     });
+  });
+
+  container.querySelectorAll('[data-agenda-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.agendaViewMode = btn.dataset.agendaView;
+      renderAgendaView(container, { state, actions, openModal, sidepeek, toast });
+    });
+  });
+
+  container.querySelector('#cal-prev')?.addEventListener('click', () => {
+    state.agendaCalendarMonth = shiftYearMonth(state.agendaCalendarMonth, -1);
+    renderAgendaView(container, { state, actions, openModal, sidepeek, toast });
+  });
+  container.querySelector('#cal-next')?.addEventListener('click', () => {
+    state.agendaCalendarMonth = shiftYearMonth(state.agendaCalendarMonth, 1);
+    renderAgendaView(container, { state, actions, openModal, sidepeek, toast });
+  });
+  container.querySelector('#cal-today')?.addEventListener('click', () => {
+    state.agendaCalendarMonth = today.slice(0, 7);
+    renderAgendaView(container, { state, actions, openModal, sidepeek, toast });
   });
 
   container.querySelectorAll('[data-open-task]').forEach((row) => {

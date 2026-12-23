@@ -85,8 +85,11 @@ function renderIdeasTab(state) {
         : `
           <div class="ideas-list">
             ${ideas
-              .map(
-                (idea) => `
+              .map((idea) => {
+                const voterIds = idea.voterIds || idea.voter_ids || [];
+                const votedByMe = Boolean(state.user?.id && voterIds.includes(state.user.id));
+                const voteCount = idea.voteCount ?? idea.vote_count ?? voterIds.length;
+                return `
                   <article class="card idea-card" data-idea-id="${escapeHtml(idea.id)}">
                     <div class="idea-head">
                       <div class="idea-title-row">
@@ -94,6 +97,14 @@ function renderIdeasTab(state) {
                         ${renderBadge(IDEA_STATUS_META, idea.status)}
                       </div>
                       <div class="toolbar-group">
+                        <button type="button" class="btn-vote ${votedByMe ? 'voted' : ''}" data-vote-idea="${escapeHtml(
+                          idea.id
+                        )}" title="${votedByMe ? 'Oyunu geri çek' : 'Bu fikre oy ver'}">
+                          👍 <span>${voteCount}</span>
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-convert-idea="${escapeHtml(
+                          idea.id
+                        )}" title="Fikri görev panosuna dönüştür">→ Göreve Dönüştür</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-open-idea="${escapeHtml(
                           idea.id
                         )}">Detay</button>
@@ -168,8 +179,8 @@ function renderIdeasTab(state) {
                       </form>
                     </div>
                   </article>
-                `
-              )
+                `;
+              })
               .join('')}
           </div>
         `
@@ -235,18 +246,33 @@ function renderTasksTab(state) {
                       .map((t) => {
                         const dueDate = t.due_date || t.dueDate;
                         const assignee = t.assignee || t.assigneeName || 'Atanmamış';
+                        const subTotal = t.subtaskCount ?? (t.subtasks || []).length;
+                        const subDone = t.subtaskDoneCount ?? (t.subtasks || []).filter((s) => s.done).length;
+                        const subPct = subTotal > 0 ? Math.round((subDone / subTotal) * 100) : 0;
                         return `
                           <article class="task-card task-card-clickable" draggable="true" data-task-id="${escapeHtml(
                             t.id
                           )}" data-task-current-status="${escapeHtml(t.status)}">
                             <div class="toolbar-group" style="justify-content:space-between;">
-                              ${renderBadge(TASK_PRIORITY_META, t.priority)}
+                              <div class="toolbar-group" style="gap:6px;">
+                                ${renderBadge(TASK_PRIORITY_META, t.priority)}
+                                ${
+                                  subTotal > 0
+                                    ? `<span class="subtask-pill ${subDone === subTotal ? 'all-done' : ''}" title="Alt görevler">☑ ${subDone}/${subTotal}</span>`
+                                    : ''
+                                }
+                              </div>
                               <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;" data-delete-task="${escapeHtml(
                                 t.id
                               )}" title="Görevi sil">✕</button>
                             </div>
                             <h4>${escapeHtml(t.title)}</h4>
                             ${t.description ? `<p>${escapeHtml(t.description)}</p>` : ''}
+                            ${
+                              subTotal > 0
+                                ? `<div class="progress-track" style="margin:2px 0 4px;"><div class="progress-fill" style="width:${subPct}%;"></div></div>`
+                                : ''
+                            }
                             <div class="task-footer">
                               <span class="${getDueClass(dueDate, t.status)}">
                                 Teslim: ${escapeHtml(formatDateOnly(dueDate))}
@@ -714,6 +740,41 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
       actions.loadIdeas(project.id);
     });
   }
+
+  container.querySelectorAll('[data-vote-idea]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await api.toggleIdeaVote(btn.dataset.voteIdea);
+        await Promise.all([
+          actions.loadIdeas(project.id),
+          actions.loadProjectLogs(project.id, { silent: true }),
+        ]);
+      } catch (err) {
+        btn.disabled = false;
+        toast(err.message, 'error');
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-convert-idea]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const res = await api.convertIdeaToTask(btn.dataset.convertIdea);
+        toast(`"${res.task.title}" görev panosuna eklendi.`, 'success');
+        await Promise.all([
+          actions.loadIdeas(project.id, { silent: true }),
+          actions.loadProjectTasks(project.id, { silent: true }),
+          actions.loadProjectLogs(project.id, { silent: true }),
+        ]);
+        actions.switchDetailTab('tasks');
+      } catch (err) {
+        btn.disabled = false;
+        toast(err.message, 'error');
+      }
+    });
+  });
 
   container.querySelectorAll('[data-open-idea]').forEach((btn) => {
     btn.addEventListener('click', () => {

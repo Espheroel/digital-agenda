@@ -426,8 +426,9 @@ export function createSupabaseAuthDb(config, clientOverride = null) {
   async function mapIdeaRows(rows) {
     if (!rows || rows.length === 0) return [];
     const ideaIds = rows.map((r) => r.id);
-    const [commentsRes, usersRes] = await Promise.all([
+    const [commentsRes, votesRes, usersRes] = await Promise.all([
       supabase.from('idea_comments').select('*').in('idea_id', ideaIds).order('created_at', { ascending: true }),
+      supabase.from('idea_votes').select('idea_id, user_id').in('idea_id', ideaIds),
       supabase.from('users').select('id, name, avatar_color'),
     ]);
     const userMap = new Map((usersRes.data || []).map((u) => [u.id, u]));
@@ -450,11 +451,17 @@ export function createSupabaseAuthDb(config, clientOverride = null) {
       if (!grouped.has(c.idea_id)) grouped.set(c.idea_id, []);
       grouped.get(c.idea_id).push(mapped);
     }
+    const votesByIdea = new Map();
+    for (const v of votesRes.data || []) {
+      if (!votesByIdea.has(v.idea_id)) votesByIdea.set(v.idea_id, []);
+      votesByIdea.get(v.idea_id).push(v.user_id);
+    }
 
     return rows.map((row) => {
       const u = userMap.get(row.author_id);
       const authorName = row.author_name || u?.name || 'Bilinmeyen';
       const content = row.content || row.description || '';
+      const voterIds = votesByIdea.get(row.id) || [];
       return {
         id: row.id,
         project_id: row.project_id,
@@ -469,6 +476,10 @@ export function createSupabaseAuthDb(config, clientOverride = null) {
         author_name: authorName,
         authorName,
         authorColor: u?.avatar_color || '#64748b',
+        vote_count: voterIds.length,
+        voteCount: voterIds.length,
+        voter_ids: voterIds,
+        voterIds,
         comments: grouped.get(row.id) || [],
         created_at: row.created_at,
         createdAt: row.created_at,
@@ -593,19 +604,78 @@ export function createSupabaseAuthDb(config, clientOverride = null) {
         createdAt: inserted.created_at,
       };
     },
+    async toggleVote(ideaId, userId) {
+      if (!ideaId || !userId) return null;
+      const existing = assertOk(
+        await supabase
+          .from('idea_votes')
+          .select('idea_id')
+          .eq('idea_id', ideaId)
+          .eq('user_id', userId)
+          .maybeSingle(),
+        'idea_votes.check'
+      );
+      let voted = false;
+      if (existing) {
+        assertOk(
+          await supabase.from('idea_votes').delete().eq('idea_id', ideaId).eq('user_id', userId),
+          'idea_votes.delete'
+        );
+        voted = false;
+      } else {
+        assertOk(
+          await supabase.from('idea_votes').insert({
+            idea_id: ideaId,
+            user_id: userId,
+            created_at: nowIso(),
+          }),
+          'idea_votes.insert'
+        );
+        voted = true;
+      }
+      const idea = await ideas.getById(ideaId);
+      return idea ? { idea, voted, voteCount: idea.voteCount } : null;
+    },
   };
+
+  function mapSubtaskRow(row) {
+    return {
+      id: row.id,
+      task_id: row.task_id,
+      taskId: row.task_id,
+      title: row.title,
+      done: Boolean(row.done),
+      position: Number(row.position || 0),
+      created_at: row.created_at,
+      createdAt: row.created_at,
+    };
+  }
 
   async function mapTaskRows(rows) {
     if (!rows || rows.length === 0) return [];
-    const [projectsRes, usersRes] = await Promise.all([
+    const taskIds = rows.map((r) => r.id);
+    const [projectsRes, usersRes, subtasksRes] = await Promise.all([
       supabase.from('projects').select('id, name'),
       supabase.from('users').select('id, name, avatar_color'),
+      supabase
+        .from('task_subtasks')
+        .select('*')
+        .in('task_id', taskIds)
+        .order('position', { ascending: true })
+        .order('created_at', { ascending: true }),
     ]);
     const projMap = new Map((projectsRes.data || []).map((p) => [p.id, p.name]));
     const userMap = new Map((usersRes.data || []).map((u) => [u.id, u]));
+    const subtasksByTask = new Map();
+    for (const s of subtasksRes.data || []) {
+      if (!subtasksByTask.has(s.task_id)) subtasksByTask.set(s.task_id, []);
+      subtasksByTask.get(s.task_id).push(mapSubtaskRow(s));
+    }
     return rows.map((row) => {
       const u = userMap.get(row.assignee_id);
       const assigneeText = row.assignee || u?.name || '';
+      const subtasks = subtasksByTask.get(row.id) || [];
+      const subtaskDoneCount = subtasks.filter((s) => s.done).length;
       return {
         id: row.id,
         project_id: row.project_id,
@@ -623,6 +693,11 @@ export function createSupabaseAuthDb(config, clientOverride = null) {
         assigneeColor: u?.avatar_color || '#64748b',
         due_date: row.due_date || null,
         dueDate: row.due_date || null,
+        subtasks,
+        subtask_count: subtasks.length,
+        subtaskCount: subtasks.length,
+        subtask_done_count: subtaskDoneCount,
+        subtaskDoneCount,
         created_by: row.created_by || null,
         createdBy: row.created_by || null,
         created_at: row.created_at,
@@ -724,6 +799,57 @@ export function createSupabaseAuthDb(config, clientOverride = null) {
     },
     async delete(taskId) {
       const res = await supabase.from('tasks').delete().eq('id', taskId).select('id');
+      return !res.error && (res.data?.length || 0) > 0;
+    },
+    async addSubtask({ id = null, taskId, title }) {
+      const cleanTitle = String(title ?? '').trim();
+      if (!cleanTitle) throw new Error('Alt görev başlığı zorunludur.');
+      const existingSubs = assertOk(
+        await supabase.from('task_subtasks').select('position').eq('task_id', taskId),
+        'task_subtasks.maxPos'
+      );
+      const nextPos = (existingSubs || []).reduce((m, r) => Math.max(m, Number(r.position || 0)), -1) + 1;
+      const row = assertOk(
+        await supabase
+          .from('task_subtasks')
+          .insert({
+            id: id || `sub_${crypto.randomUUID().slice(0, 12)}`,
+            task_id: taskId,
+            title: cleanTitle,
+            done: false,
+            position: nextPos,
+            created_at: nowIso(),
+          })
+          .select('*')
+          .single(),
+        'task_subtasks.insert'
+      );
+      return mapSubtaskRow(row);
+    },
+    async getSubtaskById(subtaskId) {
+      if (!subtaskId) return null;
+      const row = assertOk(
+        await supabase.from('task_subtasks').select('*').eq('id', subtaskId).maybeSingle(),
+        'task_subtasks.getById'
+      );
+      return row ? mapSubtaskRow(row) : null;
+    },
+    async updateSubtask(subtaskId, patch = {}) {
+      const updatePayload = {};
+      if (patch.title !== undefined) {
+        const cleanTitle = String(patch.title).trim();
+        if (!cleanTitle) throw new Error('Alt görev başlığı boş olamaz.');
+        updatePayload.title = cleanTitle;
+      }
+      if (patch.done !== undefined) updatePayload.done = Boolean(patch.done);
+      const row = assertOk(
+        await supabase.from('task_subtasks').update(updatePayload).eq('id', subtaskId).select('*').single(),
+        'task_subtasks.update'
+      );
+      return mapSubtaskRow(row);
+    },
+    async deleteSubtask(subtaskId) {
+      const res = await supabase.from('task_subtasks').delete().eq('id', subtaskId).select('id');
       return !res.error && (res.data?.length || 0) > 0;
     },
   };

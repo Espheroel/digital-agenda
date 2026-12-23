@@ -30,6 +30,8 @@ export const state = {
 
   agendaTasks: [],
   agendaLoading: false,
+  agendaViewMode: 'list', // 'list' | 'calendar'
+  agendaCalendarMonth: '', // 'YYYY-MM'
   agendaFocusMode: 'all', // 'all' | 'mine' | 'today' | 'open'
   agendaFilterProject: '',
   agendaFilterAssignee: '',

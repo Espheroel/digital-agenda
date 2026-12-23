@@ -89,6 +89,50 @@ export function registerTaskRoutes({ authDb, realtime, recordActivity }) {
       }
     }
 
+    const subtasksMatch = pathname.match(/^\/api\/tasks\/([^/]+)\/subtasks$/);
+    if (subtasksMatch && method === 'POST') {
+      const taskId = decodeURIComponent(subtasksMatch[1]);
+      const existingTask = await authDb.tasks.getById(taskId);
+      if (!existingTask) throw new HttpError('Görev bulunamadı.', 404, 'TASK_NOT_FOUND');
+
+      const body = await readJsonBody(req);
+      const title = String(body.title || '').trim();
+      if (!title) throw new HttpError('Alt görev başlığı zorunludur.', 400, 'VALIDATION_ERROR');
+
+      const subtask = await authDb.tasks.addSubtask({ taskId, title });
+      const task = await authDb.tasks.getById(taskId);
+      realtime.broadcast('task:updated', { projectId: existingTask.projectId, task });
+      sendJson(res, 201, { subtask, task });
+      return true;
+    }
+
+    const subtaskItemMatch = pathname.match(/^\/api\/subtasks\/([^/]+)$/);
+    if (subtaskItemMatch) {
+      const subtaskId = decodeURIComponent(subtaskItemMatch[1]);
+      const existingSub = await authDb.tasks.getSubtaskById(subtaskId);
+      if (!existingSub) throw new HttpError('Alt görev bulunamadı.', 404, 'SUBTASK_NOT_FOUND');
+
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const subtask = await authDb.tasks.updateSubtask(subtaskId, {
+          title: body.title,
+          done: body.done,
+        });
+        const task = await authDb.tasks.getById(existingSub.taskId);
+        if (task) realtime.broadcast('task:updated', { projectId: task.projectId, task });
+        sendJson(res, 200, { subtask, task });
+        return true;
+      }
+
+      if (method === 'DELETE') {
+        await authDb.tasks.deleteSubtask(subtaskId);
+        const task = await authDb.tasks.getById(existingSub.taskId);
+        if (task) realtime.broadcast('task:updated', { projectId: task.projectId, task });
+        sendJson(res, 200, { ok: true, id: subtaskId, task });
+        return true;
+      }
+    }
+
     const taskMatch = pathname.match(/^\/api\/tasks\/([^/]+)$/);
     if (taskMatch) {
       const taskId = decodeURIComponent(taskMatch[1]);

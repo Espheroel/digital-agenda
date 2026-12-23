@@ -60,6 +60,9 @@ export function createSidepeekController(rootEl) {
     const dueDate = task.due_date || task.dueDate || '';
     const assigneeId = task.assignee_id || task.assigneeId || '';
     const projectId = task.project_id || task.projectId || state.selectedProjectId;
+    const subtasks = task.subtasks || [];
+    const doneSub = subtasks.filter((s) => s.done).length;
+    const subPct = subtasks.length > 0 ? Math.round((doneSub / subtasks.length) * 100) : 0;
 
     open({
       title: 'Görev Detayı',
@@ -72,7 +75,7 @@ export function createSidepeekController(rootEl) {
           </div>
           <div class="field">
             <label for="sp-t-desc">Açıklama</label>
-            <textarea id="sp-t-desc" class="textarea" style="min-height:96px;" placeholder="Görev notları, beklentiler, linkler…">${escapeHtml(
+            <textarea id="sp-t-desc" class="textarea" style="min-height:84px;" placeholder="Görev notları, beklentiler, linkler…">${escapeHtml(
               task.description || ''
             )}</textarea>
           </div>
@@ -137,8 +140,60 @@ export function createSidepeekController(rootEl) {
             </div>
           </div>
         </form>
+
+        <div class="subtask-section">
+          <div class="toolbar" style="margin-bottom:8px;">
+            <h4 style="margin:0; font-size:14px;">Alt Görevler (${doneSub}/${subtasks.length})</h4>
+            ${
+              subtasks.length > 0
+                ? `<span class="subtask-pill ${doneSub === subtasks.length ? 'all-done' : ''}">%${subPct}</span>`
+                : ''
+            }
+          </div>
+          ${
+            subtasks.length > 0
+              ? `<div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill" style="width:${subPct}%;"></div></div>`
+              : ''
+          }
+          <div class="subtask-list">
+            ${
+              subtasks.length === 0
+                ? `<div style="font-size:12px; color:var(--text-subtle);">Henüz alt görev yok.</div>`
+                : subtasks
+                    .map(
+                      (s) => `
+                        <div class="subtask-item ${s.done ? 'is-done' : ''}">
+                          <input type="checkbox" ${s.done ? 'checked' : ''} data-sp-sub-toggle="${escapeHtml(
+                            s.id
+                          )}" style="width:15px; height:15px; cursor:pointer;" />
+                          <span>${escapeHtml(s.title)}</span>
+                          <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;" data-sp-sub-delete="${escapeHtml(
+                            s.id
+                          )}" title="Alt görevi sil">✕</button>
+                        </div>
+                      `
+                    )
+                    .join('')
+            }
+          </div>
+          <form class="comment-form" id="sp-subtask-form">
+            <input class="input" name="title" placeholder="Yeni alt görev adımı ekle…" required />
+            <button type="submit" class="btn btn-secondary btn-sm">Ekle</button>
+          </form>
+        </div>
       `,
       onBind(panelEl, closePanel) {
+        const refreshTaskInViews = async (reopenTask = null) => {
+          if (state.route === 'project-detail' && projectId) {
+            await actions.loadProjectTasks(projectId, { silent: true });
+          } else if (state.route === 'agenda') {
+            await actions.loadAgenda({ silent: true });
+          }
+          if (reopenTask) {
+            openTask(reopenTask, { state, actions, toast });
+          }
+        };
+
         const form = panelEl.querySelector('#sp-task-form');
         form.addEventListener('submit', async (evt) => {
           evt.preventDefault();
@@ -190,6 +245,45 @@ export function createSidepeekController(rootEl) {
             toast(err.message, 'error');
           }
         });
+
+        const subForm = panelEl.querySelector('#sp-subtask-form');
+        subForm.addEventListener('submit', async (evt) => {
+          evt.preventDefault();
+          const input = subForm.querySelector('input[name="title"]');
+          const title = input.value.trim();
+          if (!title) return;
+          const btn = subForm.querySelector('button[type="submit"]');
+          btn.disabled = true;
+          try {
+            const res = await api.addSubtask(task.id, title);
+            await refreshTaskInViews(res.task);
+          } catch (err) {
+            btn.disabled = false;
+            toast(err.message, 'error');
+          }
+        });
+
+        panelEl.querySelectorAll('[data-sp-sub-toggle]').forEach((chk) => {
+          chk.addEventListener('change', async () => {
+            try {
+              const res = await api.updateSubtask(chk.dataset.spSubToggle, { done: chk.checked });
+              await refreshTaskInViews(res.task);
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+        });
+
+        panelEl.querySelectorAll('[data-sp-sub-delete]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            try {
+              const res = await api.deleteSubtask(btn.dataset.spSubDelete);
+              await refreshTaskInViews(res.task);
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+        });
       },
     });
   }
@@ -198,11 +292,22 @@ export function createSidepeekController(rootEl) {
     if (!idea) return;
     const projectId = idea.project_id || idea.projectId || state.selectedProjectId;
     const comments = idea.comments || [];
+    const voterIds = idea.voterIds || idea.voter_ids || [];
+    const votedByMe = Boolean(state.user?.id && voterIds.includes(state.user.id));
+    const voteCount = idea.voteCount ?? idea.vote_count ?? voterIds.length;
 
     open({
       title: 'Fikir Detayı',
       badgeHtml: renderBadge(IDEA_STATUS_META, idea.status),
       bodyHtml: `
+        <div class="toolbar" style="margin-bottom:14px;">
+          <button type="button" class="btn-vote ${votedByMe ? 'voted' : ''}" id="sp-i-vote">
+            👍 <span>${voteCount}</span> Oy
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="sp-i-convert">
+            → Göreve Dönüştür
+          </button>
+        </div>
         <form id="sp-idea-form">
           <div class="field">
             <label for="sp-i-title">Başlık *</label>
@@ -280,6 +385,37 @@ export function createSidepeekController(rootEl) {
         </div>
       `,
       onBind(panelEl, closePanel) {
+        panelEl.querySelector('#sp-i-vote')?.addEventListener('click', async () => {
+          try {
+            const res = await api.toggleIdeaVote(idea.id);
+            if (projectId) {
+              await actions.loadIdeas(projectId, { silent: true });
+              actions.loadProjectLogs(projectId, { silent: true });
+            }
+            if (res.idea) openIdea(res.idea, { state, actions, toast });
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+
+        panelEl.querySelector('#sp-i-convert')?.addEventListener('click', async () => {
+          try {
+            const res = await api.convertIdeaToTask(idea.id);
+            closePanel();
+            toast(`"${res.task.title}" görev panosuna eklendi.`, 'success');
+            if (projectId) {
+              await Promise.all([
+                actions.loadIdeas(projectId, { silent: true }),
+                actions.loadProjectTasks(projectId, { silent: true }),
+                actions.loadProjectLogs(projectId, { silent: true }),
+              ]);
+              actions.switchDetailTab('tasks');
+            }
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+
         const form = panelEl.querySelector('#sp-idea-form');
         form.addEventListener('submit', async (evt) => {
           evt.preventDefault();

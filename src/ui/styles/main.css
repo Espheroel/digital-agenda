@@ -1772,3 +1772,240 @@ textarea {
   font-size: 11px;
   color: var(--text-subtle);
 }
+
+
+/* ==========================================================================
+   Phase 2 — Idea Upvotes, Task Subtasks Checklist & Monthly Calendar View
+   ========================================================================== */
+
+.btn-vote {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.btn-vote:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.btn-vote.voted {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.subtask-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-subtle);
+  background: var(--slate-soft);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.subtask-pill.all-done {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.subtask-section {
+  border-top: 1px solid var(--border);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+
+.subtask-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.subtask-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  font-size: 13px;
+}
+
+.subtask-item.is-done span {
+  text-decoration: line-through;
+  color: var(--text-subtle);
+}
+
+.subtask-item span {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* View Switcher (List / Calendar) */
+.view-switch {
+  display: inline-flex;
+  background: var(--slate-soft);
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+.view-switch-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.view-switch-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Monthly Calendar Grid */
+.calendar-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.calendar-header h3 {
+  margin: 0;
+  font-size: 15px;
+  text-transform: capitalize;
+}
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.calendar-weekday {
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+  text-align: center;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.calendar-day {
+  min-height: 112px;
+  padding: 6px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface);
+}
+
+.calendar-day:nth-child(7n) {
+  border-right: none;
+}
+
+.calendar-day.is-other-month {
+  background: var(--surface-muted);
+  opacity: 0.55;
+}
+
+.calendar-day.is-today {
+  background: var(--primary-soft);
+}
+
+.calendar-day-num {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+}
+
+.calendar-day.is-today .calendar-day-num {
+  background: var(--primary);
+  color: #fff;
+}
+
+.calendar-chip {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  background: var(--surface-muted);
+  color: var(--text);
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.calendar-chip:hover {
+  border-color: var(--primary);
+}
+
+.calendar-chip.prio-YUKSEK {
+  border-left-color: var(--danger);
+}
+
+.calendar-chip.prio-DUSUK {
+  border-left-color: var(--text-subtle);
+}
+
+.calendar-chip.is-done {
+  border-left-color: var(--success);
+  opacity: 0.7;
+  text-decoration: line-through;
+}
+
+@media (max-width: 760px) {
+  .calendar-day {
+    min-height: 76px;
+    padding: 4px;
+  }
+}

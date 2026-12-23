@@ -59,6 +59,69 @@ export function registerIdeaRoutes({ authDb, realtime, recordActivity }) {
       }
     }
 
+    const voteMatch = pathname.match(/^\/api\/ideas\/([^/]+)\/vote$/);
+    if (voteMatch && method === 'POST') {
+      const ideaId = decodeURIComponent(voteMatch[1]);
+      const existingIdea = await authDb.ideas.getById(ideaId);
+      if (!existingIdea) throw new HttpError('Fikir bulunamadı.', 404, 'IDEA_NOT_FOUND');
+
+      const result = await authDb.ideas.toggleVote(ideaId, user.id);
+      await recordActivity({
+        projectId: existingIdea.projectId,
+        actor: user,
+        action: 'idea_update',
+        entityType: 'idea',
+        entityId: ideaId,
+        summary: result.voted
+          ? `"${existingIdea.title}" fikrine oy verdi (toplam ${result.voteCount}).`
+          : `"${existingIdea.title}" fikrinden oyunu geri çekti (toplam ${result.voteCount}).`,
+        meta: { voted: result.voted, voteCount: result.voteCount },
+      });
+      realtime.broadcast('idea:updated', { projectId: existingIdea.projectId, idea: result.idea });
+      sendJson(res, 200, result);
+      return true;
+    }
+
+    const convertMatch = pathname.match(/^\/api\/ideas\/([^/]+)\/convert-to-task$/);
+    if (convertMatch && method === 'POST') {
+      const ideaId = decodeURIComponent(convertMatch[1]);
+      const existingIdea = await authDb.ideas.getById(ideaId);
+      if (!existingIdea) throw new HttpError('Fikir bulunamadı.', 404, 'IDEA_NOT_FOUND');
+
+      const body = await readJsonBody(req);
+      const task = await authDb.tasks.create({
+        projectId: existingIdea.projectId,
+        title: String(body.title || existingIdea.title).trim(),
+        description: String(body.description ?? existingIdea.content ?? '').trim(),
+        status: 'todo',
+        priority: body.priority || 'ORTA',
+        assignee: body.assignee || '',
+        assigneeId: body.assigneeId || body.assignee_id || null,
+        dueDate: body.dueDate ?? body.due_date ?? null,
+        createdBy: user.id,
+      });
+
+      const updatedIdea =
+        existingIdea.status === 'approved'
+          ? existingIdea
+          : await authDb.ideas.update(ideaId, { status: 'approved' });
+      await authDb.projects.touchUpdatedAt(existingIdea.projectId);
+
+      await recordActivity({
+        projectId: existingIdea.projectId,
+        actor: user,
+        action: 'task_create',
+        entityType: 'task',
+        entityId: task.id,
+        summary: `"${existingIdea.title}" fikri göreve dönüştürüldü.`,
+        meta: { sourceIdeaId: ideaId, taskId: task.id },
+      });
+      realtime.broadcast('idea:updated', { projectId: existingIdea.projectId, idea: updatedIdea });
+      realtime.broadcast('task:created', { projectId: existingIdea.projectId, task });
+      sendJson(res, 201, { task, idea: updatedIdea });
+      return true;
+    }
+
     const commentMatch = pathname.match(/^\/api\/ideas\/([^/]+)\/comments$/);
     if (commentMatch && method === 'POST') {
       const ideaId = decodeURIComponent(commentMatch[1]);

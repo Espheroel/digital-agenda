@@ -28,7 +28,7 @@ function mapComment(row) {
   };
 }
 
-function mapIdea(row, comments = []) {
+function mapIdea(row, comments = [], voterIds = []) {
   if (!row) return null;
   let tags = [];
   try {
@@ -53,6 +53,10 @@ function mapIdea(row, comments = []) {
     author_name: authorName,
     authorName,
     authorColor: row.author_color || '#64748b',
+    vote_count: voterIds.length,
+    voteCount: voterIds.length,
+    voter_ids: voterIds,
+    voterIds,
     comments,
     created_at: row.created_at,
     createdAt: row.created_at,
@@ -110,12 +114,20 @@ export function createIdeasRepo(db) {
 
   const touchIdeaStmt = db.prepare(`UPDATE ideas SET updated_at = ? WHERE id = ?`);
 
+  const votesByIdeaStmt = db.prepare(`SELECT user_id FROM idea_votes WHERE idea_id = ?`);
+  const hasVoteStmt = db.prepare(`SELECT 1 AS ok FROM idea_votes WHERE idea_id = ? AND user_id = ?`);
+  const insertVoteStmt = db.prepare(
+    `INSERT OR IGNORE INTO idea_votes (idea_id, user_id, created_at) VALUES (?, ?, ?)`
+  );
+  const deleteVoteStmt = db.prepare(`DELETE FROM idea_votes WHERE idea_id = ? AND user_id = ?`);
+
   function getById(ideaId) {
     if (!ideaId) return null;
     const row = getByIdStmt.get(ideaId);
     if (!row) return null;
     const comments = commentsByIdeaStmt.all(ideaId).map(mapComment);
-    return mapIdea(row, comments);
+    const voterIds = votesByIdeaStmt.all(ideaId).map((v) => v.user_id);
+    return mapIdea(row, comments, voterIds);
   }
 
   function listByProject(projectId, { status = null } = {}) {
@@ -154,7 +166,15 @@ export function createIdeasRepo(db) {
       grouped.get(c.idea_id).push(mapComment(c));
     }
 
-    return rows.map((row) => mapIdea(row, grouped.get(row.id) || []));
+    const allVotesStmt = db.prepare(`SELECT idea_id, user_id FROM idea_votes WHERE idea_id IN (${placeholders})`);
+    const voteRows = allVotesStmt.all(...rows.map((r) => r.id));
+    const votesByIdea = new Map();
+    for (const v of voteRows) {
+      if (!votesByIdea.has(v.idea_id)) votesByIdea.set(v.idea_id, []);
+      votesByIdea.get(v.idea_id).push(v.user_id);
+    }
+
+    return rows.map((row) => mapIdea(row, grouped.get(row.id) || [], votesByIdea.get(row.id) || []));
   }
 
   function create({
@@ -244,6 +264,22 @@ export function createIdeasRepo(db) {
     return mapComment(getCommentStmt.get(commentId));
   }
 
+  function toggleVote(ideaId, userId) {
+    const existing = getByIdStmt.get(ideaId);
+    if (!existing || !userId) return null;
+    const already = hasVoteStmt.get(ideaId, userId);
+    let voted = false;
+    if (already) {
+      deleteVoteStmt.run(ideaId, userId);
+      voted = false;
+    } else {
+      insertVoteStmt.run(ideaId, userId, nowIso());
+      voted = true;
+    }
+    const idea = getById(ideaId);
+    return { idea, voted, voteCount: idea.voteCount };
+  }
+
   return {
     listByProject,
     getById,
@@ -251,5 +287,6 @@ export function createIdeasRepo(db) {
     update,
     delete: remove,
     addComment,
+    toggleVote,
   };
 }

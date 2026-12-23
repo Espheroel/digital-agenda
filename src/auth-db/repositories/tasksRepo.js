@@ -12,10 +12,24 @@ function normalizeDueDate(value) {
   return parsed.toISOString().slice(0, 10);
 }
 
-function mapRow(row) {
+function mapSubtask(row) {
+  return {
+    id: row.id,
+    task_id: row.task_id,
+    taskId: row.task_id,
+    title: row.title,
+    done: Boolean(row.done),
+    position: Number(row.position || 0),
+    created_at: row.created_at,
+    createdAt: row.created_at,
+  };
+}
+
+function mapRow(row, subtasks = []) {
   if (!row) return null;
   const assigneeText = row.resolved_assignee || row.assignee || '';
   const status = normalizeTaskStatus(row.status, 'todo') || 'todo';
+  const subtaskDoneCount = subtasks.filter((s) => s.done).length;
   return {
     id: row.id,
     project_id: row.project_id,
@@ -33,6 +47,11 @@ function mapRow(row) {
     assigneeColor: row.assignee_color || '#64748b',
     due_date: row.due_date || null,
     dueDate: row.due_date || null,
+    subtasks,
+    subtask_count: subtasks.length,
+    subtaskCount: subtasks.length,
+    subtask_done_count: subtaskDoneCount,
+    subtaskDoneCount,
     created_by: row.created_by || null,
     createdBy: row.created_by || null,
     created_at: row.created_at,
@@ -70,6 +89,22 @@ export function createTasksRepo(db) {
     WHERE id = ?
   `);
   const deleteStmt = db.prepare(`DELETE FROM tasks WHERE id = ?`);
+
+  const subtasksByTaskStmt = db.prepare(
+    `SELECT * FROM task_subtasks WHERE task_id = ? ORDER BY position ASC, created_at ASC`
+  );
+  const getSubtaskByIdStmt = db.prepare(`SELECT * FROM task_subtasks WHERE id = ?`);
+  const insertSubtaskStmt = db.prepare(`
+    INSERT INTO task_subtasks (id, task_id, title, done, position, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const updateSubtaskStmt = db.prepare(
+    `UPDATE task_subtasks SET title = ?, done = ? WHERE id = ?`
+  );
+  const deleteSubtaskStmt = db.prepare(`DELETE FROM task_subtasks WHERE id = ?`);
+  const nextSubtaskPosStmt = db.prepare(
+    `SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM task_subtasks WHERE task_id = ?`
+  );
 
   function resolveAssigneeName(assignee, assigneeId) {
     const cleanText = String(assignee || '').trim();
@@ -112,12 +147,28 @@ export function createTasksRepo(db) {
       ${where}
       ORDER BY (t.due_date IS NULL) ASC, t.due_date ASC, t.created_at DESC
     `);
-    return stmt.all(...params).map(mapRow);
+    const rows = stmt.all(...params);
+    if (!rows.length) return [];
+    const placeholders = rows.map(() => '?').join(',');
+    const subRows = db
+      .prepare(
+        `SELECT * FROM task_subtasks WHERE task_id IN (${placeholders}) ORDER BY position ASC, created_at ASC`
+      )
+      .all(...rows.map((r) => r.id));
+    const grouped = new Map();
+    for (const s of subRows) {
+      if (!grouped.has(s.task_id)) grouped.set(s.task_id, []);
+      grouped.get(s.task_id).push(mapSubtask(s));
+    }
+    return rows.map((row) => mapRow(row, grouped.get(row.id) || []));
   }
 
   function getById(taskId) {
     if (!taskId) return null;
-    return mapRow(getByIdStmt.get(taskId));
+    const row = getByIdStmt.get(taskId);
+    if (!row) return null;
+    const subtasks = subtasksByTaskStmt.all(taskId).map(mapSubtask);
+    return mapRow(row, subtasks);
   }
 
   function create({
@@ -206,11 +257,47 @@ export function createTasksRepo(db) {
     return result.changes > 0;
   }
 
+  function addSubtask({ id = null, taskId, title }) {
+    const cleanTitle = String(title ?? '').trim();
+    if (!cleanTitle) throw new Error('Alt görev başlığı zorunludur.');
+    const existingTask = getByIdStmt.get(taskId);
+    if (!existingTask) return null;
+    const subId = id || `sub_${crypto.randomUUID().slice(0, 12)}`;
+    const pos = nextSubtaskPosStmt.get(taskId)?.next_pos ?? 0;
+    insertSubtaskStmt.run(subId, taskId, cleanTitle, 0, pos, nowIso());
+    return mapSubtask(getSubtaskByIdStmt.get(subId));
+  }
+
+  function getSubtaskById(subtaskId) {
+    if (!subtaskId) return null;
+    const row = getSubtaskByIdStmt.get(subtaskId);
+    return row ? mapSubtask(row) : null;
+  }
+
+  function updateSubtask(subtaskId, patch = {}) {
+    const existing = getSubtaskByIdStmt.get(subtaskId);
+    if (!existing) return null;
+    const nextTitle = patch.title !== undefined ? String(patch.title).trim() : existing.title;
+    if (!nextTitle) throw new Error('Alt görev başlığı boş olamaz.');
+    const nextDone = patch.done !== undefined ? (patch.done ? 1 : 0) : existing.done;
+    updateSubtaskStmt.run(nextTitle, nextDone, subtaskId);
+    return mapSubtask(getSubtaskByIdStmt.get(subtaskId));
+  }
+
+  function deleteSubtask(subtaskId) {
+    const res = deleteSubtaskStmt.run(subtaskId);
+    return res.changes > 0;
+  }
+
   return {
     list,
     getById,
     create,
     update,
     delete: remove,
+    addSubtask,
+    getSubtaskById,
+    updateSubtask,
+    deleteSubtask,
   };
 }
