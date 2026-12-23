@@ -16,6 +16,23 @@ import {
   renderBadge,
 } from '../utils.js';
 
+function getFileIconMeta(file) {
+  const mime = String(file?.mimeType || '').toLowerCase();
+  const name = String(file?.name || '').toLowerCase();
+  if (mime.includes('pdf') || name.endsWith('.pdf')) return { label: 'PDF', cls: 'file-icon-pdf' };
+  if (mime.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg)$/.test(name)) {
+    return { label: 'IMG', cls: 'file-icon-img' };
+  }
+  if (mime.includes('sheet') || mime.includes('excel') || mime.includes('csv') || /\.(xlsx?|csv)$/.test(name)) {
+    return { label: 'XLS', cls: 'file-icon-sheet' };
+  }
+  if (mime.includes('word') || mime.includes('document') || /\.(docx?|md|txt)$/.test(name)) {
+    return { label: 'DOC', cls: 'file-icon-doc' };
+  }
+  if (mime.includes('zip') || name.endsWith('.zip')) return { label: 'ZIP', cls: 'file-icon-zip' };
+  return { label: 'FILE', cls: '' };
+}
+
 function renderIdeasTab(state) {
   const ideas = state.ideas || [];
   return `
@@ -77,6 +94,9 @@ function renderIdeasTab(state) {
                         ${renderBadge(IDEA_STATUS_META, idea.status)}
                       </div>
                       <div class="toolbar-group">
+                        <button type="button" class="btn btn-secondary btn-sm" data-open-idea="${escapeHtml(
+                          idea.id
+                        )}">Detay</button>
                         <select class="select" style="width:165px; padding:4px 8px; font-size:12px;" data-idea-status="${escapeHtml(
                           idea.id
                         )}">
@@ -194,25 +214,31 @@ function renderTasksTab(state) {
       </form>
     </div>
 
+    <div style="font-size:12px; color:var(--text-subtle); margin-bottom:10px;">
+      İpucu: Görev kartlarını sütunlar arasında <strong>sürükleyip bırakabilir</strong> veya detayı yan panelde açmak için karta tıklayabilirsiniz.
+    </div>
+
     <div class="kanban">
       ${columns
         .map((col) => {
           const items = tasks.filter((t) => t.status === col.key);
           return `
-            <section class="kanban-col">
+            <section class="kanban-col" data-kanban-col="${col.key}">
               <div class="kanban-col-head">
                 <span>${col.label}</span>
                 <span class="badge badge-slate">${items.length}</span>
               </div>
               ${
                 items.length === 0
-                  ? `<div style="font-size:12px; color:var(--text-subtle); padding:8px 4px;">Görev yok</div>`
+                  ? `<div style="font-size:12px; color:var(--text-subtle); padding:14px 6px; text-align:center;">Kartı buraya sürükleyin</div>`
                   : items
                       .map((t) => {
                         const dueDate = t.due_date || t.dueDate;
                         const assignee = t.assignee || t.assigneeName || 'Atanmamış';
                         return `
-                          <article class="task-card">
+                          <article class="task-card task-card-clickable" draggable="true" data-task-id="${escapeHtml(
+                            t.id
+                          )}" data-task-current-status="${escapeHtml(t.status)}">
                             <div class="toolbar-group" style="justify-content:space-between;">
                               ${renderBadge(TASK_PRIORITY_META, t.priority)}
                               <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;" data-delete-task="${escapeHtml(
@@ -264,6 +290,14 @@ function renderDriveTab(state) {
   const showOAuthConnect =
     Boolean(state.driveStatus?.oauthClientConfigured) && !state.driveStatus?.configured;
 
+  const maxMb = state.config?.maxUploadMb || 4;
+  const searchQ = String(state.driveSearchQuery || '').trim().toLowerCase();
+  const visibleDriveFiles = searchQ
+    ? state.driveFiles.filter((f) =>
+        `${f.name} ${f.note || f.description || ''} ${f.versionLabel || ''}`.toLowerCase().includes(searchQ)
+      )
+    : state.driveFiles;
+
   return `
     <div class="toolbar">
       <div class="toolbar-group">
@@ -273,6 +307,9 @@ function renderDriveTab(state) {
         )}</span>
       </div>
       <div class="toolbar-group">
+        <input id="drive-search" class="input" style="width:190px; padding:5px 10px; font-size:12px;" type="search" placeholder="Dosya ara…" value="${escapeHtml(
+          state.driveSearchQuery || ''
+        )}" />
         ${
           showOAuthConnect
             ? `<a class="btn btn-secondary btn-sm" href="/api/auth/login">Google Drive ile Bağlan (OAuth 2.0)</a>`
@@ -286,6 +323,20 @@ function renderDriveTab(state) {
         }>+ Yeni Dosya Yükle</button>
       </div>
     </div>
+
+    ${
+      folderId
+        ? `
+          <div class="drive-dropzone" id="drive-dropzone" role="button" tabindex="0" aria-label="Dosyayı buraya sürükleyip bırakın veya tıklayın">
+            <div class="drive-dropzone-title">Dosyayı buraya sürükleyip bırakın veya seçmek için tıklayın</div>
+            <div class="drive-dropzone-sub">
+              Otomatik <code>_v1</code> versiyonlama · Maksimum boyut: <strong>${escapeHtml(String(maxMb))} MB</strong> (PDF, Görsel, Office, CSV, ZIP, TXT)
+            </div>
+            <input id="drive-drop-input" type="file" class="hidden" />
+          </div>
+        `
+        : ''
+    }
 
     ${
       state.driveWarning
@@ -344,11 +395,21 @@ function renderDriveTab(state) {
 
     ${
       state.driveLoading
-        ? `<div class="empty-state">Drive klasörü yükleniyor…</div>`
+        ? `
+          <div class="skeleton-list">
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+          </div>
+        `
         : !folderId
           ? ''
-          : state.driveFiles.length === 0
-            ? `<div class="empty-state">Bu Drive klasöründe henüz dosya yok. İlk dosyayı yükleyebilirsiniz.</div>`
+          : visibleDriveFiles.length === 0
+            ? `<div class="empty-state">${
+                searchQ
+                  ? `"${escapeHtml(state.driveSearchQuery)}" ile eşleşen dosya bulunamadı.`
+                  : 'Bu Drive klasöründe henüz dosya yok. Yukarıdaki alana sürükleyip bırakarak ilk dosyayı yükleyebilirsiniz.'
+              }</div>`
             : `
               <div class="card" style="padding:0; overflow:hidden;">
                 <div class="table-wrap">
@@ -363,19 +424,25 @@ function renderDriveTab(state) {
                       </tr>
                     </thead>
                     <tbody>
-                      ${state.driveFiles
-                        .map(
-                          (f) => `
+                      ${visibleDriveFiles
+                        .map((f) => {
+                          const icon = getFileIconMeta(f);
+                          return `
                             <tr>
                               <td>
-                                <strong class="mono">${escapeHtml(f.name)}</strong>
-                                ${
-                                  f.note || f.description
-                                    ? `<div style="font-size:11px; color:var(--text-subtle);">${escapeHtml(
-                                        f.note || f.description
-                                      )}</div>`
-                                    : ''
-                                }
+                                <div class="file-cell">
+                                  <span class="file-icon ${icon.cls}">${icon.label}</span>
+                                  <div>
+                                    <strong class="mono">${escapeHtml(f.name)}</strong>
+                                    ${
+                                      f.note || f.description
+                                        ? `<div style="font-size:11px; color:var(--text-subtle);">${escapeHtml(
+                                            f.note || f.description
+                                          )}</div>`
+                                        : ''
+                                    }
+                                  </div>
+                                </div>
                               </td>
                               <td><span class="badge badge-violet">${escapeHtml(
                                 f.versionLabel || 'v1'
@@ -388,18 +455,21 @@ function renderDriveTab(state) {
                                 )}" download>İndir</a>
                                 <button type="button" class="btn btn-primary btn-sm" data-update-file="${escapeHtml(
                                   f.id
-                                )}">Yeniden Adlandır / Güncelle</button>
+                                )}">Güncelle</button>
                                 ${
                                   f.webViewLink
-                                    ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(
+                                    ? `<button type="button" class="btn btn-ghost btn-sm" data-copy-link="${escapeHtml(
                                         f.webViewLink
-                                      )}" target="_blank" rel="noopener noreferrer">Drive'da Aç</a>`
+                                      )}" title="Drive linkini kopyala">Link</button>
+                                       <a class="btn btn-ghost btn-sm" href="${escapeHtml(
+                                         f.webViewLink
+                                       )}" target="_blank" rel="noopener noreferrer">Aç</a>`
                                     : ''
                                 }
                               </td>
                             </tr>
-                          `
-                        )
+                          `;
+                        })
                         .join('')}
                     </tbody>
                   </table>
@@ -469,7 +539,7 @@ function renderRecentActivitySection(state) {
   `;
 }
 
-export function renderProjectDetailView(container, { state, actions, openModal, toast }) {
+export function renderProjectDetailView(container, { state, actions, openModal, sidepeek, toast }) {
   const project = state.currentProject;
   if (!project) {
     container.innerHTML = `<div class="empty-state">Proje yükleniyor…</div>`;
@@ -645,6 +715,13 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
     });
   }
 
+  container.querySelectorAll('[data-open-idea]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = (state.ideas || []).find((i) => i.id === btn.dataset.openIdea);
+      if (target && sidepeek) sidepeek.openIdea(target, { state, actions, toast });
+    });
+  });
+
   container.querySelectorAll('[data-idea-status]').forEach((select) => {
     select.addEventListener('change', async () => {
       try {
@@ -742,6 +819,73 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
     });
   });
 
+  // Kanban Drag & Drop + Sidepeek click
+  let draggedTaskId = null;
+  container.querySelectorAll('.task-card[data-task-id]').forEach((card) => {
+    card.addEventListener('click', (evt) => {
+      if (evt.target.closest('select, button, a, input')) return;
+      const target = (state.projectTasks || []).find((t) => t.id === card.dataset.taskId);
+      if (target && sidepeek) sidepeek.openTask(target, { state, actions, toast });
+    });
+
+    card.addEventListener('dragstart', (evt) => {
+      draggedTaskId = card.dataset.taskId;
+      card.classList.add('is-dragging');
+      if (evt.dataTransfer) {
+        evt.dataTransfer.effectAllowed = 'move';
+        evt.dataTransfer.setData('text/plain', draggedTaskId);
+      }
+    });
+
+    card.addEventListener('dragend', () => {
+      card.classList.remove('is-dragging');
+      draggedTaskId = null;
+      container.querySelectorAll('.kanban-col.is-drag-over').forEach((c) => {
+        c.classList.remove('is-drag-over');
+      });
+    });
+  });
+
+  container.querySelectorAll('.kanban-col[data-kanban-col]').forEach((colEl) => {
+    const targetStatus = colEl.dataset.kanbanCol;
+    colEl.addEventListener('dragover', (evt) => {
+      evt.preventDefault();
+      if (evt.dataTransfer) evt.dataTransfer.dropEffect = 'move';
+      colEl.classList.add('is-drag-over');
+    });
+    colEl.addEventListener('dragleave', (evt) => {
+      if (!colEl.contains(evt.relatedTarget)) {
+        colEl.classList.remove('is-drag-over');
+      }
+    });
+    colEl.addEventListener('drop', async (evt) => {
+      evt.preventDefault();
+      colEl.classList.remove('is-drag-over');
+      const taskId = draggedTaskId || evt.dataTransfer?.getData('text/plain');
+      if (!taskId) return;
+      const task = (state.projectTasks || []).find((t) => t.id === taskId);
+      if (!task || task.status === targetStatus) return;
+
+      // Optimistic UI update
+      const prevStatus = task.status;
+      task.status = targetStatus;
+      renderProjectDetailView(container, { state, actions, openModal, sidepeek, toast });
+
+      try {
+        await api.updateTask(taskId, { status: targetStatus });
+        toast(`"${task.title}" → ${TASK_STATUS_META[targetStatus]?.label || targetStatus}`, 'success');
+        await Promise.all([
+          actions.loadProjectTasks(project.id, { silent: true }),
+          actions.loadProjectLogs(project.id, { silent: true }),
+        ]);
+      } catch (err) {
+        task.status = prevStatus;
+        renderProjectDetailView(container, { state, actions, openModal, sidepeek, toast });
+        toast(err.message, 'error');
+      }
+    });
+  });
+
   container.querySelectorAll('[data-delete-task]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!window.confirm('Bu görevi silmek istiyor musunuz?')) return;
@@ -786,79 +930,163 @@ export function renderProjectDetailView(container, { state, actions, openModal, 
     });
   }
 
+  const driveSearchInput = container.querySelector('#drive-search');
+  if (driveSearchInput) {
+    driveSearchInput.addEventListener('input', () => {
+      state.driveSearchQuery = driveSearchInput.value;
+      const pos = driveSearchInput.selectionStart;
+      renderProjectDetailView(container, { state, actions, openModal, sidepeek, toast });
+      const nextInput = container.querySelector('#drive-search');
+      if (nextInput) {
+        nextInput.focus();
+        if (typeof pos === 'number') nextInput.setSelectionRange(pos, pos);
+      }
+    });
+  }
+
+  container.querySelectorAll('[data-copy-link]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const link = btn.dataset.copyLink;
+      if (!link) return;
+      try {
+        await navigator.clipboard.writeText(link);
+        toast('Google Drive bağlantısı panoya kopyalandı.', 'success');
+      } catch {
+        toast('Bağlantı kopyalanamadı.', 'error');
+      }
+    });
+  });
+
+  function openDriveUploadModal(preselectedFile = null) {
+    const maxMb = state.config?.maxUploadMb || 4;
+    if (preselectedFile && preselectedFile.size > maxMb * 1024 * 1024) {
+      toast(
+        `"${preselectedFile.name}" boyutu ${formatBytes(preselectedFile.size)} — üst sınır ${maxMb} MB.`,
+        'error'
+      );
+      return;
+    }
+
+    openModal({
+      title: 'Drive Klasörüne Yeni Dosya Yükle',
+      bodyHtml: `
+        <form id="modal-drive-upload">
+          <div class="field">
+            <label for="du-file">Dosya Seç *</label>
+            <input id="du-file" class="input" type="file" ${preselectedFile ? '' : 'required'} />
+            ${
+              preselectedFile
+                ? `<div class="field-hint">Bırakılan dosya hazır: <strong class="mono">${escapeHtml(
+                    preselectedFile.name
+                  )}</strong> (${escapeHtml(formatBytes(preselectedFile.size))})</div>`
+                : `<div class="field-hint">Maksimum dosya boyutu: <strong>${escapeHtml(
+                    String(maxMb)
+                  )} MB</strong></div>`
+            }
+          </div>
+          <div class="field">
+            <label for="du-basename">Özel Dosya Kök Adı (opsiyonel)</label>
+            <input id="du-basename" class="input" placeholder="Örn: q2-butce-raporu" />
+            <div class="field-hint">Kaydedilecek ad: <strong class="mono" id="du-preview">${
+              preselectedFile ? escapeHtml(previewInitialFileName(preselectedFile.name, '')) : '—'
+            }</strong></div>
+          </div>
+          <div class="field">
+            <label for="du-note">Not / Açıklama</label>
+            <input id="du-note" class="input" placeholder="İlk taslak yüklendi" />
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-secondary" data-modal-close>İptal</button>
+            <button type="submit" class="btn btn-primary">Yükle</button>
+          </div>
+        </form>
+      `,
+      onBind(modalEl, close) {
+        const fileInput = modalEl.querySelector('#du-file');
+        const baseInput = modalEl.querySelector('#du-basename');
+        const previewEl = modalEl.querySelector('#du-preview');
+
+        const activeFile = () => fileInput.files?.[0] || preselectedFile;
+        const updatePreview = () => {
+          const f = activeFile();
+          previewEl.textContent = f ? previewInitialFileName(f.name, baseInput.value) : '—';
+        };
+        fileInput.addEventListener('change', updatePreview);
+        baseInput.addEventListener('input', updatePreview);
+
+        const form = modalEl.querySelector('#modal-drive-upload');
+        form.addEventListener('submit', async (evt) => {
+          evt.preventDefault();
+          const f = activeFile();
+          if (!f) return;
+          if (f.size > maxMb * 1024 * 1024) {
+            toast(`Dosya boyutu (${formatBytes(f.size)}) izin verilen ${maxMb} MB sınırını aşıyor.`, 'error');
+            return;
+          }
+          const btn = form.querySelector('button[type="submit"]');
+          btn.disabled = true;
+
+          const fd = new FormData();
+          fd.append('projectId', project.id);
+          fd.append('folderId', folderId);
+          fd.append('actorName', state.user?.name || '');
+          fd.append('file', f);
+          fd.append('baseName', baseInput.value.trim());
+          fd.append('note', form.querySelector('#du-note').value.trim());
+
+          try {
+            const { file } = await api.uploadDriveFile(fd);
+            close();
+            toast(`"${file.name}" başarıyla yüklendi.`, 'success');
+            await Promise.all([
+              actions.loadDriveFiles(project.id, { refresh: true }),
+              actions.loadProjectLogs(project.id, { silent: true }),
+              actions.refreshDriveStatus(),
+            ]);
+          } catch (err) {
+            btn.disabled = false;
+            toast(err.message, 'error');
+            actions.loadProjectLogs(project.id, { silent: true });
+            actions.refreshDriveStatus();
+          }
+        });
+      },
+    });
+  }
+
+  const dropzone = container.querySelector('#drive-dropzone');
+  const dropInput = container.querySelector('#drive-drop-input');
+  if (dropzone && dropInput) {
+    dropzone.addEventListener('click', () => dropInput.click());
+    dropzone.addEventListener('keydown', (evt) => {
+      if (evt.key === 'Enter' || evt.key === ' ') {
+        evt.preventDefault();
+        dropInput.click();
+      }
+    });
+    dropInput.addEventListener('change', () => {
+      const f = dropInput.files?.[0];
+      if (f) openDriveUploadModal(f);
+      dropInput.value = '';
+    });
+    dropzone.addEventListener('dragover', (evt) => {
+      evt.preventDefault();
+      dropzone.classList.add('is-drag-over');
+    });
+    dropzone.addEventListener('dragleave', () => {
+      dropzone.classList.remove('is-drag-over');
+    });
+    dropzone.addEventListener('drop', (evt) => {
+      evt.preventDefault();
+      dropzone.classList.remove('is-drag-over');
+      const f = evt.dataTransfer?.files?.[0];
+      if (f) openDriveUploadModal(f);
+    });
+  }
+
   const driveUploadBtn = container.querySelector('#btn-drive-upload');
   if (driveUploadBtn) {
-    driveUploadBtn.addEventListener('click', () => {
-      openModal({
-        title: 'Drive Klasörüne Yeni Dosya Yükle',
-        bodyHtml: `
-          <form id="modal-drive-upload">
-            <div class="field">
-              <label for="du-file">Dosya Seç *</label>
-              <input id="du-file" class="input" type="file" required />
-            </div>
-            <div class="field">
-              <label for="du-basename">Özel Dosya Kök Adı (opsiyonel)</label>
-              <input id="du-basename" class="input" placeholder="Örn: q2-butce-raporu" />
-              <div class="field-hint">Kaydedilecek ad: <strong class="mono" id="du-preview">—</strong></div>
-            </div>
-            <div class="field">
-              <label for="du-note">Not / Açıklama</label>
-              <input id="du-note" class="input" placeholder="İlk taslak yüklendi" />
-            </div>
-            <div class="modal-foot">
-              <button type="button" class="btn btn-secondary" data-modal-close>İptal</button>
-              <button type="submit" class="btn btn-primary">Yükle</button>
-            </div>
-          </form>
-        `,
-        onBind(modalEl, close) {
-          const fileInput = modalEl.querySelector('#du-file');
-          const baseInput = modalEl.querySelector('#du-basename');
-          const previewEl = modalEl.querySelector('#du-preview');
-
-          const updatePreview = () => {
-            const f = fileInput.files?.[0];
-            previewEl.textContent = f ? previewInitialFileName(f.name, baseInput.value) : '—';
-          };
-          fileInput.addEventListener('change', updatePreview);
-          baseInput.addEventListener('input', updatePreview);
-
-          const form = modalEl.querySelector('#modal-drive-upload');
-          form.addEventListener('submit', async (evt) => {
-            evt.preventDefault();
-            const f = fileInput.files?.[0];
-            if (!f) return;
-            const btn = form.querySelector('button[type="submit"]');
-            btn.disabled = true;
-
-            const fd = new FormData();
-            fd.append('projectId', project.id);
-            fd.append('folderId', folderId);
-            fd.append('actorName', state.user?.name || '');
-            fd.append('file', f);
-            fd.append('baseName', baseInput.value.trim());
-            fd.append('note', form.querySelector('#du-note').value.trim());
-
-            try {
-              const { file } = await api.uploadDriveFile(fd);
-              close();
-              toast(`"${file.name}" başarıyla yüklendi.`, 'success');
-              await Promise.all([
-                actions.loadDriveFiles(project.id, { refresh: true }),
-                actions.loadProjectLogs(project.id, { silent: true }),
-                actions.refreshDriveStatus(),
-              ]);
-            } catch (err) {
-              btn.disabled = false;
-              toast(err.message, 'error');
-              actions.loadProjectLogs(project.id, { silent: true });
-              actions.refreshDriveStatus();
-            }
-          });
-        },
-      });
-    });
+    driveUploadBtn.addEventListener('click', () => openDriveUploadModal(null));
   }
 
   container.querySelectorAll('[data-update-file]').forEach((btn) => {

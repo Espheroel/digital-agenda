@@ -54,7 +54,13 @@ export function renderProjectsView(container, { state, actions, openModal, toast
 
     ${
       state.projectsLoading
-        ? `<div class="empty-state">Projeler yükleniyor…</div>`
+        ? `
+          <div class="skeleton-grid">
+            <div class="skeleton skeleton-card"></div>
+            <div class="skeleton skeleton-card"></div>
+            <div class="skeleton skeleton-card"></div>
+          </div>
+        `
         : state.projects.length === 0
         ? `
           <div class="empty-state">
@@ -65,8 +71,10 @@ export function renderProjectsView(container, { state, actions, openModal, toast
         : `
           <div class="projects-grid">
             ${state.projects
-              .map(
-                (p) => `
+              .map((p) => {
+                const totalTasks = (p.openTaskCount || 0) + (p.doneTaskCount || 0);
+                const pct = totalTasks > 0 ? Math.round(((p.doneTaskCount || 0) / totalTasks) * 100) : 0;
+                return `
                   <article class="card project-card" data-open-project="${escapeHtml(p.id)}">
                     <div class="project-card-head">
                       <h3>${escapeHtml(p.name)}</h3>
@@ -78,15 +86,18 @@ export function renderProjectsView(container, { state, actions, openModal, toast
                         Drive: ${escapeHtml(p.drive_folder_id || p.driveFolderId || 'tanımsız')}
                       </span>
                     </div>
+                    <div class="progress-track" title="Görev ilerlemesi: %${pct}">
+                      <div class="progress-fill" style="width:${pct}%;"></div>
+                    </div>
                     <div class="project-meta">
                       <span>${p.ideaCount} fikir (${p.approvedIdeaCount} onaylı)</span>
                       <span>·</span>
-                      <span>${p.openTaskCount} açık / ${p.doneTaskCount} bitti</span>
+                      <span>${p.openTaskCount} açık / ${p.doneTaskCount} bitti (%${pct})</span>
                       <span style="margin-left:auto;">${escapeHtml(formatDateTime(p.updated_at || p.updatedAt))}</span>
                     </div>
                   </article>
-                `
-              )
+                `;
+              })
               .join('')}
           </div>
         `

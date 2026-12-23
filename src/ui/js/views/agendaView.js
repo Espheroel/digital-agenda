@@ -40,10 +40,52 @@ function groupTasksByTimeline(tasks) {
   return groups.filter((g) => g.items.length > 0);
 }
 
-export function renderAgendaView(container, { state, actions, openModal, toast }) {
-  const groups = groupTasksByTimeline(state.agendaTasks);
+export function renderAgendaView(container, { state, actions, openModal, sidepeek, toast }) {
+  const allTasks = state.agendaTasks || [];
+  const today = todayIsoDate();
+  const myId = state.user?.id || '';
+  const myName = String(state.user?.name || '').toLowerCase();
+
+  const isMine = (t) =>
+    (myId && (t.assignee_id === myId || t.assigneeId === myId)) ||
+    (myName && String(t.assignee || t.assigneeName || '').toLowerCase() === myName);
+  const isTodayOrOverdue = (t) => {
+    if (t.status === 'done') return false;
+    const due = t.due_date || t.dueDate;
+    return Boolean(due && due <= today);
+  };
+  const isOpen = (t) => t.status !== 'done';
+
+  const counts = {
+    all: allTasks.length,
+    mine: allTasks.filter((t) => isMine(t) && isOpen(t)).length,
+    today: allTasks.filter(isTodayOrOverdue).length,
+    open: allTasks.filter(isOpen).length,
+  };
+
+  let visibleTasks = allTasks;
+  if (state.agendaFocusMode === 'mine') visibleTasks = allTasks.filter((t) => isMine(t) && isOpen(t));
+  else if (state.agendaFocusMode === 'today') visibleTasks = allTasks.filter(isTodayOrOverdue);
+  else if (state.agendaFocusMode === 'open') visibleTasks = allTasks.filter(isOpen);
+
+  const groups = groupTasksByTimeline(visibleTasks);
 
   container.innerHTML = `
+    <div class="focus-pills" role="tablist" aria-label="Hızlı Odak Filtreleri">
+      <button type="button" class="focus-pill ${state.agendaFocusMode === 'all' ? 'active' : ''}" data-focus-mode="all">
+        Tümü <span class="pill-count">${counts.all}</span>
+      </button>
+      <button type="button" class="focus-pill ${state.agendaFocusMode === 'mine' ? 'active' : ''}" data-focus-mode="mine">
+        Bana Atananlar <span class="pill-count">${counts.mine}</span>
+      </button>
+      <button type="button" class="focus-pill ${state.agendaFocusMode === 'today' ? 'active' : ''}" data-focus-mode="today">
+        Bugün &amp; Geciken <span class="pill-count">${counts.today}</span>
+      </button>
+      <button type="button" class="focus-pill ${state.agendaFocusMode === 'open' ? 'active' : ''}" data-focus-mode="open">
+        Sadece Açıklar <span class="pill-count">${counts.open}</span>
+      </button>
+    </div>
+
     <div class="toolbar">
       <div class="toolbar-group">
         <select id="ag-project" class="select" style="width:190px;">
@@ -87,7 +129,14 @@ export function renderAgendaView(container, { state, actions, openModal, toast }
 
     ${
       state.agendaLoading
-        ? `<div class="empty-state">Görevler yükleniyor…</div>`
+        ? `
+          <div class="skeleton-list">
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+          </div>
+        `
         : groups.length === 0
           ? `<div class="empty-state">Filtrelere uygun görev bulunamadı.</div>`
         : groups
@@ -104,7 +153,7 @@ export function renderAgendaView(container, { state, actions, openModal, toast }
                         const due = t.due_date || t.dueDate;
                         const assignee = t.assignee || t.assigneeName || 'Atanmamış';
                         return `
-                          <div class="agenda-row">
+                          <div class="agenda-row agenda-row-clickable" data-open-task="${escapeHtml(t.id)}">
                             <div class="agenda-row-main">
                               <input type="checkbox" ${t.status === 'done' ? 'checked' : ''} data-toggle-task="${escapeHtml(
                                 t.id
@@ -152,6 +201,21 @@ export function renderAgendaView(container, { state, actions, openModal, toast }
             .join('')
     }
   `;
+
+  container.querySelectorAll('[data-focus-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.agendaFocusMode = btn.dataset.focusMode;
+      renderAgendaView(container, { state, actions, openModal, sidepeek, toast });
+    });
+  });
+
+  container.querySelectorAll('[data-open-task]').forEach((row) => {
+    row.addEventListener('click', (evt) => {
+      if (evt.target.closest('input, select, a, button')) return;
+      const target = allTasks.find((t) => t.id === row.dataset.openTask);
+      if (target && sidepeek) sidepeek.openTask(target, { state, actions, toast });
+    });
+  });
 
   container.querySelector('#ag-project').addEventListener('change', (e) => {
     state.agendaFilterProject = e.target.value;

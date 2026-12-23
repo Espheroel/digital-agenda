@@ -1,5 +1,7 @@
 import { api } from './api.js';
+import { createCommandPaletteController } from './commandPalette.js';
 import { createRealtimeClient } from './realtime.js';
+import { createSidepeekController } from './sidepeek.js';
 import { state } from './state.js';
 import { escapeHtml, getInitials } from './utils.js';
 import { renderActivityView } from './views/activityView.js';
@@ -11,6 +13,45 @@ import { renderProjectsView } from './views/projectsView.js';
 const appRoot = document.getElementById('app');
 const toastRoot = document.getElementById('toast-container');
 const modalRoot = document.getElementById('modal-root');
+const sidepeekRoot = document.getElementById('sidepeek-root');
+const cmdkRoot = document.getElementById('cmdk-root');
+
+const sidepeek = createSidepeekController(sidepeekRoot);
+
+function applyTheme(theme) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  state.theme = next;
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem('ajanda_theme', next);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function initTheme() {
+  try {
+    const saved = localStorage.getItem('ajanda_theme');
+    if (saved === 'dark' || saved === 'light') {
+      applyTheme(saved);
+      return;
+    }
+  } catch {
+    // ignore
+  }
+  const prefersDark =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
+  applyTheme(prefersDark ? 'dark' : 'light');
+}
+
+function toggleTheme() {
+  applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+  if (state.user) renderShell();
+}
+
+initTheme();
 
 let deferredRenderPending = false;
 
@@ -19,7 +60,12 @@ function hasActiveFormFocus() {
   if (!active) return false;
   const tag = active.tagName;
   if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return false;
-  return Boolean(appRoot.contains(active) || modalRoot.contains(active));
+  return Boolean(
+    appRoot.contains(active) ||
+      modalRoot.contains(active) ||
+      sidepeekRoot.contains(active) ||
+      cmdkRoot.contains(active)
+  );
 }
 
 function safeRenderShell({ force = false } = {}) {
@@ -192,6 +238,15 @@ function renderShell() {
             <p>${escapeHtml(meta.subtitle)}</p>
           </div>
           <div class="topbar-actions">
+            <button type="button" class="cmdk-trigger" id="btn-open-cmdk" title="Hızlı Komut Paleti (Ctrl+K)">
+              <span>Hızlı Ara…</span>
+              <span class="kbd">Ctrl+K</span>
+            </button>
+            <button type="button" class="theme-toggle-btn" id="btn-toggle-theme" title="${
+              state.theme === 'dark' ? 'Aydınlık Tema' : 'Karanlık Tema'
+            }">
+              ${state.theme === 'dark' ? '☀️' : '🌙'}
+            </button>
             <span class="badge ${state.sseStatus === 'connected' ? 'badge-green' : 'badge-amber'}">
               ${sseText}
             </span>
@@ -208,8 +263,18 @@ function renderShell() {
     });
   });
 
+  appRoot.querySelector('#btn-open-cmdk')?.addEventListener('click', () => {
+    cmdk.open();
+  });
+
+  appRoot.querySelector('#btn-toggle-theme')?.addEventListener('click', () => {
+    toggleTheme();
+  });
+
   appRoot.querySelector('#btn-logout').addEventListener('click', async () => {
     realtime.disconnect();
+    sidepeek.close();
+    cmdk.close();
     await api.logout().catch(() => {});
     state.user = null;
     state.currentProject = null;
@@ -218,7 +283,7 @@ function renderShell() {
   });
 
   const content = appRoot.querySelector('#page-content');
-  const viewCtx = { state, actions, openModal, toast };
+  const viewCtx = { state, actions, openModal, sidepeek, toast };
   if (state.route === 'projects') renderProjectsView(content, viewCtx);
   else if (state.route === 'project-detail') renderProjectDetailView(content, viewCtx);
   else if (state.route === 'agenda') renderAgendaView(content, viewCtx);
@@ -497,6 +562,14 @@ const actions = {
     }
   },
 };
+
+const cmdk = createCommandPaletteController(cmdkRoot, {
+  state,
+  actions,
+  sidepeek,
+  toggleTheme,
+  toast,
+});
 
 function renderAuth() {
   renderAuthView(appRoot, {

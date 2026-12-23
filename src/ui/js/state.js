@@ -3,6 +3,7 @@ export const state = {
   config: null,
   driveStatus: null,
   sseStatus: 'disconnected',
+  theme: 'light', // 'light' | 'dark'
 
   route: 'projects', // 'projects' | 'project-detail' | 'agenda' | 'activity'
   selectedProjectId: null,
@@ -19,6 +20,7 @@ export const state = {
   ideaFilterStatus: '',
   projectTasks: [],
   driveFiles: [],
+  driveSearchQuery: '',
   driveFolderConfigured: true,
   driveWarning: null,
   driveMode: 'mock',
@@ -28,6 +30,7 @@ export const state = {
 
   agendaTasks: [],
   agendaLoading: false,
+  agendaFocusMode: 'all', // 'all' | 'mine' | 'today' | 'open'
   agendaFilterProject: '',
   agendaFilterAssignee: '',
   agendaFilterStatus: '',
