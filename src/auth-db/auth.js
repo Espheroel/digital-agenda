@@ -130,6 +130,9 @@ export function createAuthService(db, config) {
   `);
   const deleteSessionStmt = db.prepare(`DELETE FROM sessions WHERE token_hash = ?`);
   const purgeExpiredStmt = db.prepare(`DELETE FROM sessions WHERE expires_at <= ?`);
+  const updateUserProfileStmt = db.prepare(
+    `UPDATE users SET name = ?, role = ?, avatar_color = ? WHERE id = ?`
+  );
 
   function createSession(userId) {
     const token = crypto.randomBytes(32).toString('base64url');
@@ -233,6 +236,25 @@ export function createAuthService(db, config) {
     return listUsersStmt.all().map(toPublicUser);
   }
 
+  function updateUserProfile(id, patch = {}) {
+    const existing = findUserByIdStmt.get(id);
+    if (!existing) return null;
+    const nextName =
+      patch.name !== undefined && String(patch.name).trim().length >= 2
+        ? String(patch.name).trim()
+        : existing.name;
+    const nextRole =
+      patch.role !== undefined && String(patch.role).trim()
+        ? String(patch.role).trim().slice(0, 48)
+        : existing.role;
+    const nextColor =
+      patch.avatarColor && /^#[0-9a-fA-F]{6}$/.test(String(patch.avatarColor).trim())
+        ? String(patch.avatarColor).trim()
+        : existing.avatar_color;
+    updateUserProfileStmt.run(nextName, nextRole, nextColor, id);
+    return toPublicUser(findUserByIdStmt.get(id));
+  }
+
   return {
     registerUser,
     ensureUserSeed,
@@ -241,5 +263,6 @@ export function createAuthService(db, config) {
     getSessionUser,
     getUserById,
     listUsers,
+    updateUserProfile,
   };
 }

@@ -154,3 +154,49 @@ export function previewNextFileName(currentName, uploadedName = '') {
   const ext = uploadedName ? splitName(uploadedName).ext || current.ext : current.ext;
   return `${base}_v${nextVer}${ext}`;
 }
+
+
+export function getRoleTone(role) {
+  const r = String(role || '').toLocaleLowerCase('tr-TR');
+  if (r.includes('lider') || r.includes('kurucu') || r.includes('yönetici') || r.includes('lead') || r.includes('pm')) {
+    return 'role-indigo';
+  }
+  if (r.includes('backend') || r.includes('dev') || r.includes('geliştirici') || r.includes('yazılım') || r.includes('frontend')) {
+    return 'role-emerald';
+  }
+  if (r.includes('tasarım') || r.includes('design') || r.includes('ui') || r.includes('ux') || r.includes('3d')) {
+    return 'role-violet';
+  }
+  if (r.includes('pazarlama') || r.includes('içerik') || r.includes('marketing') || r.includes('sosyal')) {
+    return 'role-amber';
+  }
+  return 'role-slate';
+}
+
+export function resolveMemberRole(team, { userId = null, name = '' } = {}) {
+  const list = Array.isArray(team) ? team : [];
+  if (userId) {
+    const byId = list.find((u) => u.id === userId);
+    if (byId?.role) return byId.role;
+  }
+  const cleanName = String(name || '').trim().toLowerCase();
+  if (cleanName) {
+    const byName = list.find((u) => String(u.name || '').trim().toLowerCase() === cleanName);
+    if (byName?.role) return byName.role;
+  }
+  return '';
+}
+
+export function renderRolePill(role, { compact = false } = {}) {
+  const clean = String(role || '').trim();
+  if (!clean) return '';
+  return `<span class="role-pill ${getRoleTone(clean)} ${compact ? 'role-pill-compact' : ''}">${escapeHtml(
+    clean
+  )}</span>`;
+}
+
+export function renderNameWithRole(name, role, { compact = false, strong = true } = {}) {
+  const pill = renderRolePill(role, { compact });
+  const label = strong ? `<strong>${escapeHtml(name || 'Bilinmeyen')}</strong>` : escapeHtml(name || 'Bilinmeyen');
+  return `<span class="member-inline">${pill}${label}</span>`;
+}

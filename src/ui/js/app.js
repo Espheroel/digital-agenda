@@ -5,7 +5,7 @@ import { buildNotifications, createNotificationController } from './notification
 import { createRealtimeClient } from './realtime.js';
 import { createSidepeekController } from './sidepeek.js';
 import { state } from './state.js';
-import { escapeHtml, getInitials } from './utils.js';
+import { escapeHtml, getInitials, renderRolePill } from './utils.js';
 import { renderActivityView } from './views/activityView.js';
 import { renderAgendaView } from './views/agendaView.js';
 import { renderAuthView } from './views/authView.js';
@@ -262,19 +262,24 @@ function renderShell() {
           )}<span>Aktivite &amp; Drive Kota</span></button>
 
           <div class="sidebar-section-title">Ekip (${state.team.length})</div>
-          <div style="padding:0 10px; display:flex; flex-direction:column; gap:6px;">
+          <div style="padding:0 4px; display:flex; flex-direction:column; gap:3px;">
             ${state.team
-              .slice(0, 8)
+              .slice(0, 10)
               .map(
                 (member) => `
-                  <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:#cbd5e1;">
+                  <button type="button" class="sidebar-member-btn" data-member-id="${escapeHtml(
+                    member.id
+                  )}" title="Rolü düzenle veya görevlerini gör">
                     <span class="avatar avatar-sm" style="background:${escapeHtml(
                       member.avatarColor
                     )}">${escapeHtml(getInitials(member.name))}</span>
-                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(
-                      member.name
-                    )}</span>
-                  </div>
+                    <div class="sidebar-member-info">
+                      <div class="sidebar-member-line">
+                        ${renderRolePill(member.role, { compact: true })}
+                      </div>
+                      <span class="sidebar-member-name">${escapeHtml(member.name)}</span>
+                    </div>
+                  </button>
                 `
               )
               .join('')}
@@ -308,9 +313,11 @@ function renderShell() {
           <span class="avatar" style="background:${escapeHtml(state.user.avatarColor)}">${escapeHtml(
             getInitials(state.user.name)
           )}</span>
-          <div class="sidebar-user-meta">
+          <div class="sidebar-user-meta" style="cursor:pointer;" data-member-id="${escapeHtml(
+            state.user.id
+          )}" title="Rolünü ve profilini düzenle">
+            <div style="margin-bottom:2px;">${renderRolePill(state.user.role, { compact: true })}</div>
             <strong>${escapeHtml(state.user.name)}</strong>
-            <span>${escapeHtml(state.user.role)}</span>
           </div>
           <button type="button" class="btn-icon-dark" id="btn-logout" title="Çıkış Yap">${icon(
             'logout',
@@ -374,6 +381,111 @@ function renderShell() {
   appRoot.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
       actions.navigate(btn.dataset.nav);
+    });
+  });
+
+  appRoot.querySelectorAll('[data-member-id]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const target =
+        state.team.find((m) => m.id === el.dataset.memberId) ||
+        (state.user?.id === el.dataset.memberId ? state.user : null);
+      if (!target) return;
+      const openTaskCount = (state.agendaTasks || []).filter(
+        (t) =>
+          t.status !== 'done' &&
+          (t.assigneeId === target.id || t.assignee_id === target.id)
+      ).length;
+      const presetColors = ['#2563eb', '#6366f1', '#0d9488', '#059669', '#7c3aed', '#d97706', '#dc2626', '#db2777'];
+      openModal({
+        title: 'Ekip Üyesi & Rol Düzenle',
+        bodyHtml: `
+          <form id="modal-member-form">
+            <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px; padding:12px; border-radius:10px; background:var(--surface-muted); border:1px solid var(--border);">
+              <span class="avatar" style="width:42px; height:42px; font-size:15px; background:${escapeHtml(
+                target.avatarColor
+              )}">${escapeHtml(getInitials(target.name))}</span>
+              <div>
+                <div style="margin-bottom:3px;">${renderRolePill(target.role)}</div>
+                <strong style="font-size:15px;">${escapeHtml(target.name)}</strong>
+                <div style="font-size:12px; color:var(--text-subtle);">${escapeHtml(
+                  target.email
+                )} · ${openTaskCount} açık görev</div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="mb-role">Rol / Ünvan *</label>
+              <input id="mb-role" class="input" required maxlength="48" value="${escapeHtml(
+                target.role
+              )}" placeholder="Örn: Proje Lideri, Backend Dev, Tasarımcı" />
+            </div>
+            <div class="field">
+              <label>Avatar Rengi</label>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                ${presetColors
+                  .map(
+                    (hex) => `
+                      <label style="cursor:pointer;">
+                        <input type="radio" name="avatarColor" value="${hex}" ${
+                          target.avatarColor === hex ? 'checked' : ''
+                        } style="display:none;" />
+                        <span class="color-dot ${
+                          target.avatarColor === hex ? 'active' : ''
+                        }" data-avatar-pick="${hex}" style="display:inline-block; background:${hex};"></span>
+                      </label>
+                    `
+                  )
+                  .join('')}
+              </div>
+            </div>
+            <div class="modal-foot" style="justify-content:space-between;">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-member-tasks">Görevlerini Gör (${openTaskCount})</button>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-secondary" data-modal-close>İptal</button>
+                <button type="submit" class="btn btn-primary">Kaydet</button>
+              </div>
+            </div>
+          </form>
+        `,
+        onBind(modalEl, close) {
+          let chosenColor = target.avatarColor || '#2563eb';
+          modalEl.querySelectorAll('[data-avatar-pick]').forEach((dot) => {
+            dot.addEventListener('click', () => {
+              chosenColor = dot.dataset.avatarPick;
+              modalEl.querySelectorAll('[data-avatar-pick]').forEach((d) => {
+                d.classList.toggle('active', d.dataset.avatarPick === chosenColor);
+              });
+            });
+          });
+
+          modalEl.querySelector('#btn-member-tasks')?.addEventListener('click', () => {
+            close();
+            state.agendaFocusMode = 'all';
+            state.agendaFilterAssignee = target.id;
+            actions.navigate('agenda');
+          });
+
+          const form = modalEl.querySelector('#modal-member-form');
+          form.addEventListener('submit', async (evt) => {
+            evt.preventDefault();
+            const submitBtn = form.querySelector('button[type="submit"]');
+            submitBtn.disabled = true;
+            try {
+              const { member } = await api.updateTeamMember(target.id, {
+                role: form.querySelector('#mb-role').value.trim(),
+                avatarColor: chosenColor,
+              });
+              if (state.user?.id === member.id) state.user = member;
+              await actions.loadTeam();
+              close();
+              toast(`${member.name} rolü "${member.role}" olarak güncellendi.`, 'success');
+              safeRenderShell({ force: true });
+            } catch (err) {
+              submitBtn.disabled = false;
+              toast(err.message, 'error');
+            }
+          });
+        },
+      });
     });
   });
 

@@ -6,6 +6,8 @@ import {
   formatDateOnly,
   getDueClass,
   renderBadge,
+  renderNameWithRole,
+  resolveMemberRole,
   todayIsoDate,
 } from '../utils.js';
 
@@ -286,7 +288,18 @@ export function renderAgendaView(container, { state, actions, openModal, sidepee
                                   <a href="#" data-jump-project="${escapeHtml(t.project_id || t.projectId)}">${escapeHtml(
                                     t.project_name || t.projectName || 'Proje'
                                   )}</a>
-                                  · ${escapeHtml(assignee)}
+                                  · ${
+                                    assignee === 'Atanmamış'
+                                      ? 'Atanmamış'
+                                      : renderNameWithRole(
+                                          assignee,
+                                          resolveMemberRole(state.team, {
+                                            userId: t.assignee_id || t.assigneeId,
+                                            name: assignee,
+                                          }),
+                                          { compact: true, strong: false }
+                                        )
+                                  }
                                 </small>
                               </div>
                             </div>

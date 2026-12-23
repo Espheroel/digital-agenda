@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { icon } from '../icons.js';
 import { renderTextWithMentions } from '../notifications.js';
-import { escapeHtml, formatDateTime, getInitials } from '../utils.js';
+import { escapeHtml, formatDateTime, getInitials, renderNameWithRole, resolveMemberRole } from '../utils.js';
 
 const STICKY_COLORS = [
   { key: 'amber', label: 'Sarı' },
@@ -134,10 +134,15 @@ export function renderStickyNotesView(container, { state, actions, openModal, to
                           <span class="avatar avatar-sm" style="background:${escapeHtml(
                             n.authorColor || '#64748b'
                           )}">${escapeHtml(getInitials(n.authorName))}</span>
-                          <span style="font-size:11px; opacity:0.85;">
-                            <strong>${escapeHtml(n.authorName.split(' ')[0])}</strong> · ${escapeHtml(
-                              formatDateTime(n.updatedAt || n.createdAt)
-                            )}
+                          <span style="font-size:11px; opacity:0.9;">
+                            ${renderNameWithRole(
+                              n.authorName.split(' ')[0],
+                              resolveMemberRole(state.team, {
+                                userId: n.authorId || n.author_id,
+                                name: n.authorName,
+                              }),
+                              { compact: true }
+                            )} · ${escapeHtml(formatDateTime(n.updatedAt || n.createdAt))}
                           </span>
                         </div>
                         <div class="sticky-mini-colors">

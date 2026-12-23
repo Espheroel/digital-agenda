@@ -62,6 +62,8 @@ export const api = {
   register: (payload) => request('/api/auth/register', jsonOptions('POST', payload)),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   team: () => request('/api/team'),
+  updateTeamMember: (userId, payload) =>
+    request(`/api/team/${encodeURIComponent(userId)}`, jsonOptions('PATCH', payload)),
 
   // Projects
   listProjects: ({ status = '', q = '' } = {}) => {

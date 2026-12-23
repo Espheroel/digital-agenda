@@ -290,6 +290,32 @@ export function createSupabaseAuthDb(config, clientOverride = null) {
       return (rows || []).map(toPublicUser);
     },
 
+    async updateUserProfile(id, patch = {}) {
+      const existing = await auth.getUserById(id);
+      if (!existing) return null;
+      const updatePayload = {};
+      if (patch.name !== undefined && String(patch.name).trim().length >= 2) {
+        updatePayload.name = String(patch.name).trim();
+      }
+      if (patch.role !== undefined && String(patch.role).trim()) {
+        updatePayload.role = String(patch.role).trim().slice(0, 48);
+      }
+      if (patch.avatarColor && /^#[0-9a-fA-F]{6}$/.test(String(patch.avatarColor).trim())) {
+        updatePayload.avatar_color = String(patch.avatarColor).trim();
+      }
+      if (Object.keys(updatePayload).length === 0) return existing;
+      const row = assertOk(
+        await supabase
+          .from('users')
+          .update(updatePayload)
+          .eq('id', id)
+          .select('id, name, email, role, avatar_color, created_at')
+          .single(),
+        'users.updateProfile'
+      );
+      return toPublicUser(row);
+    },
+
     createSessionForUser: createSession,
   };
 

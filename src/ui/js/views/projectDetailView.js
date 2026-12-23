@@ -16,6 +16,8 @@ import {
   previewInitialFileName,
   previewNextFileName,
   renderBadge,
+  renderNameWithRole,
+  resolveMemberRole,
 } from '../utils.js';
 
 function getFileIconMeta(file) {
@@ -141,7 +143,14 @@ function renderIdeasTab(state) {
                         idea.authorColor || '#64748b'
                       )}">${escapeHtml(getInitials(idea.author_name || idea.authorName))}</span>
                       <span>
-                        <strong>${escapeHtml(idea.author_name || idea.authorName)}</strong> ·
+                        ${renderNameWithRole(
+                          idea.author_name || idea.authorName,
+                          resolveMemberRole(state.team, {
+                            userId: idea.author_id || idea.authorId,
+                            name: idea.author_name || idea.authorName,
+                          }),
+                          { compact: true }
+                        )} ·
                         ${escapeHtml(formatDateTime(idea.created_at || idea.createdAt))}
                       </span>
                       <div class="idea-tags" style="margin-left:auto;">
@@ -163,9 +172,14 @@ function renderIdeasTab(state) {
                                       c.authorColor || '#64748b'
                                     )}">${escapeHtml(getInitials(c.author_name || c.authorName))}</span>
                                     <div class="comment-body">
-                                      <div><strong>${escapeHtml(
-                                        c.author_name || c.authorName
-                                      )}</strong> ${renderTextWithMentions(c.body)}</div>
+                                      <div>${renderNameWithRole(
+                                        c.author_name || c.authorName,
+                                        resolveMemberRole(state.team, {
+                                          userId: c.author_id || c.authorId,
+                                          name: c.author_name || c.authorName,
+                                        }),
+                                        { compact: true }
+                                      )} ${renderTextWithMentions(c.body)}</div>
                                       <div class="comment-meta">${escapeHtml(
                                         formatDateTime(c.created_at || c.createdAt)
                                       )}</div>
@@ -279,7 +293,18 @@ function renderTasksTab(state) {
                               <span class="${getDueClass(dueDate, t.status)}">
                                 Teslim: ${escapeHtml(formatDateOnly(dueDate))}
                               </span>
-                              <span>${escapeHtml(assignee)}</span>
+                              <span>${
+                                assignee === 'Atanmamış'
+                                  ? 'Atanmamış'
+                                  : renderNameWithRole(
+                                      assignee,
+                                      resolveMemberRole(state.team, {
+                                        userId: t.assignee_id || t.assigneeId,
+                                        name: assignee,
+                                      }),
+                                      { compact: true, strong: false }
+                                    )
+                              }</span>
                             </div>
                             <select class="select" style="padding:4px 8px; font-size:12px;" data-task-status="${escapeHtml(
                               t.id

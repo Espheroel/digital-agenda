@@ -361,6 +361,30 @@ export function registerAuthRoutes({ authDb, config, driveService, recordActivit
       return true;
     }
 
+    const teamMemberMatch = pathname.match(/^\/api\/team\/([^/]+)$/);
+    if (teamMemberMatch && method === 'PATCH') {
+      if (!user) return false;
+      const targetId = decodeURIComponent(teamMemberMatch[1]);
+      const body = await readJsonBody(req);
+      const updated = await authDb.auth.updateUserProfile(targetId, {
+        role: body.role,
+        avatarColor: body.avatarColor,
+        name: body.name,
+      });
+      if (!updated) throw new HttpError('Ekip üyesi bulunamadı.', 404, 'USER_NOT_FOUND');
+      await recordActivity({
+        projectId: null,
+        actor: user,
+        action: 'user_update',
+        entityType: 'user',
+        entityId: updated.id,
+        summary: `${updated.name} rolü "${updated.role}" olarak güncellendi.`,
+        meta: { role: updated.role },
+      });
+      sendJson(res, 200, { member: updated });
+      return true;
+    }
+
     return false;
   };
 }
