@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -188,7 +189,10 @@ export function loadConfig(overrides = {}) {
 
     drive: {
       mode: driveMode,
-      mockStorageDir: resolveMaybeRelative(rawEnv.DRIVE_MOCK_STORAGE_DIR || './data/mock-drive'),
+      mockStorageDir: resolveMaybeRelative(
+        rawEnv.DRIVE_MOCK_STORAGE_DIR ||
+          (isVercel ? path.join(os.tmpdir(), 'ajanda-mock-drive') : './data/mock-drive')
+      ),
       oauthClientId: String(
         rawEnv.GOOGLE_CLIENT_ID || rawEnv.GOOGLE_OAUTH_CLIENT_ID || ''
       ).trim(),

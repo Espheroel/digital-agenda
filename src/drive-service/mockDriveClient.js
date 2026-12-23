@@ -60,7 +60,6 @@ function toPublicMockFile(entry, folderId) {
 
 export function createMockDriveClient(driveConfig, { modeLabel = 'mock' } = {}) {
   const rootDir = driveConfig.mockStorageDir;
-  fs.mkdirSync(rootDir, { recursive: true });
 
   function getFolderDir(folderId) {
     return path.join(rootDir, folderId);
